@@ -18,7 +18,10 @@ db:
     uv run ednews manage-db run-all
 
 get-db:
-    s3cmd get --force s3://ed-news-cache/ednews.db .
+    scripts/db-cache.sh get
 
 put-db:
-    s3cmd put ednews.db s3://ed-news-cache/
+    scripts/db-cache.sh put
+
+deploy:
+    scripts/deploy.sh

@@ -247,10 +247,15 @@ The project uses pytest with:
 
 ## Deployment
 
-The built static site can be deployed to:
-- Static hosting (GitHub Pages, Netlify, etc.)
-- S3 + CloudFront
-- Any web server (served via `main.py serve` for development)
+The site is served at `ed-news.ebardelli.com` by the `ed-news` Cloudflare Worker (`wrangler.jsonc`):
+
+- `build/` is uploaded as Workers static assets, except `build/db/` (excluded via a generated `build/.assetsignore`).
+- The parquet exports in `build/db/` go to the `ed-news-db` R2 bucket instead, because `articles.parquet` is over the 25 MiB per-asset limit. `assets.run_worker_first: ["/db/*"]` routes those paths to `worker/index.js`, which streams them from R2 (binding `DB_EXPORTS`) with Range, conditional-request and CORS support. URLs are unchanged (`/db/articles.parquet`, ...).
+- `scripts/deploy.sh` (`just deploy`) runs the R2 upload and `wrangler deploy`. The `update ed-news website` workflow runs it after each build with the `CLOUDFLARE_TOKEN` secret, a Cloudflare API token with Account › Workers Scripts › Edit, Account › Workers R2 Storage › Edit, and Zone › Workers Routes › Edit on `ebardelli.com`.
+- The workflow also still publishes `build/` to GitHub Pages.
+- The SQLite working DB (`ednews.db`) is cached between CI runs in the same R2 bucket at `cache/ednews.db` (not public: the Worker only serves `db/*` keys). Both workflows restore and save it with `scripts/db-cache.sh get|put` (`just get-db` / `just put-db`).
+
+`main.py serve` serves a build locally for development.
 
 The Python package can be installed via:
 - `uv sync` (development)

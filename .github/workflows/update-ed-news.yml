@@ -36,117 +36,16 @@ jobs:
             uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
             uv-${{ runner.os }}
 
-      - name: Setup s5cmd release asset
-        id: find_release_asset
-        shell: bash
-        run: |
-          set -e
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # wrangler 4 requires Node >= 22
+          node-version: 22
 
-          echo "::Group::Inputs"
-          echo "${{ toJSON(inputs) }}"
-          echo "::endgroup::"
-
-          echo "::group::Runner Context"
-          echo "${{ toJSON(runner) }}"
-          echo "::endgroup::"
-
-          tag="2.3.0"
-          version="${tag#v}"
-          os="${{ runner.os }}"
-          arch="${{ runner.arch || 'X64' }}"
-          extension=".tar.gz"
-
-          case "${os}" in
-          Linux)
-              os="Linux"
-              ;;
-          macOS)
-              os="macOS"
-              ;;
-          *)
-              echo "Unknown OS: ${os}"
-              exit 1
-              ;;
-          esac
-
-          case "${arch}" in
-          X32)
-              arch="32bit"
-              ;;
-          X64)
-              arch="64bit"
-              ;;
-          ARM)
-              arch="armv6"
-              ;;
-          ARM64)
-              arch="arm64"
-              ;;
-          *)
-              echo "Unknown architecture: ${arch}"
-              exit 1
-              ;;
-          esac
-
-          asset_name="s5cmd_${version}_${os}-${arch}${extension}"
-          asset_url="http://trunk.s3-website.ebardelli.com/${asset_name}"
-
-          echo "::group::Asset URL"
-          echo "${asset_url}"
-          echo "::endgroup::"
-
-          if [ -z "$asset_url" ]; then
-            echo "Unable to find asset ${asset_name} for version ${tag}"
-            exit 1
-          fi
-
-          echo "url=${asset_url}" >> "$GITHUB_OUTPUT"
-
-      - name: Download s5cmd release asset
-        id: download_release
-        if: steps.find_release_asset.outputs.url != ''
-        shell: bash
-        run: |
-          set -e
-
-          asset_url="${{ steps.find_release_asset.outputs.url }}"
-          tmp_dir="${{ runner.temp }}"
-
-          download_dir="$tmp_dir/s5cmd-asset"
-          binary_dir="$tmp_dir/s5cmd-bin"
-
-          mkdir -p "$download_dir"
-          mkdir -p "$binary_dir"
-
-          archive_path="${download_dir}/s5cmd.tar.gz"
-
-          curl -sL -o "${archive_path}" "${asset_url}"
-
-          echo "::group::Download archive"
-          ls -l "${archive_path}"
-          echo "::endgroup::"
-
-          tar -xf "${archive_path}" -C "${binary_dir}" s5cmd
-
-          echo "::group::Binary path"
-          ls -l "${binary_dir}"
-          echo "::endgroup::"
-
-          echo "binary_dir=${binary_dir}" >> "$GITHUB_OUTPUT"
-
-      - name: Add s5cmd to path
-        shell: bash
-        run: |
-          s5cmd_binary_dir="${{ steps.download_release.outputs.binary_dir  }}"
-          echo "${s5cmd_binary_dir}" >> $GITHUB_PATH
-
-      - name: Restore S3 cache
-        run: s5cmd --endpoint-url $AWS_ENDPOINT cp s3://ed-news-cache/ednews.db ednews.db
+      - name: Restore ednews.db from R2 cache
+        run: scripts/db-cache.sh get
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.GARAGE_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.GARAGE_SECRET_KEY }}
-          AWS_ENDPOINT: ${{ secrets.GARAGE_ENDPOINT }}
-          AWS_DEFAULT_REGION: ${{ secrets.GARAGE_DEFAULT_REGION }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
 
       - name: Install dependencies
         run: uv sync
@@ -161,27 +60,15 @@ jobs:
           uv run python main.py embed
           uv run python main.py build
 
-      - name: Upload ednews.db to S3 cache
-        run: s5cmd --endpoint-url $AWS_ENDPOINT cp ednews.db s3://ed-news-cache/
+      - name: Upload ednews.db to R2 cache
+        run: scripts/db-cache.sh put
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.GARAGE_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.GARAGE_SECRET_KEY }}
-          AWS_ENDPOINT: ${{ secrets.GARAGE_ENDPOINT }}
-          AWS_DEFAULT_REGION: ${{ secrets.GARAGE_DEFAULT_REGION }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
 
-      - name: Sync build/ to S3
-        run: s5cmd --endpoint-url $AWS_ENDPOINT sync --delete build/ s3://ed-news/
+      - name: Deploy to Cloudflare Workers
+        run: scripts/deploy.sh
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.GARAGE_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.GARAGE_SECRET_KEY }}
-          AWS_ENDPOINT: ${{ secrets.GARAGE_ENDPOINT }}
-          AWS_DEFAULT_REGION: ${{ secrets.GARAGE_DEFAULT_REGION }}
-
-      - name: Purge Cloudflare cache
-        uses: jakejarvis/cloudflare-purge-action@eee6dba0236093358f25bb1581bd615dc8b3d8e3 # v0.3.0
-        env:
-          CLOUDFLARE_ZONE: ${{ secrets.CLOUDFLARE_ZONE_IDENTIFIER }}
-          CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
 
       # Deploy build to GitHub Pages
       - name: Setup Pages
