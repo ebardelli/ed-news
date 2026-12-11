@@ -159,7 +159,16 @@ uv run pytest -v
 uv run pytest --cov=ednews
 ```
 
-### 5. Test Locally
+### 5. Type Check
+
+Type checking uses [ty](https://docs.astral.sh/ty/), configured under
+`[tool.ty]` in `pyproject.toml` (checks the `ednews` package).
+
+```bash
+uv run ty check   # or: just typecheck
+```
+
+### 6. Test Locally
 
 ```bash
 # Test fetch

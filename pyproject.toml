@@ -16,11 +16,11 @@ dependencies = [
     "jinja2>=3.1.6",
     "nomic[local]>=3.6.0",
     "numpy>=2.3.3",
-    "pyright>=1.1.407",
     "pytest>=8.4.2",
     "requests>=2.32.5",
     "cloudscraper>=1.2.71",
     "sqlite-vec>=0.1.6",
+    "ty>=1.4.0",
 ]
 
 [project.scripts]
@@ -49,11 +49,9 @@ filterwarnings = [
     "ignore:.*global interpreter lock.*:RuntimeWarning", # Ignore RuntimeWarnings about GIL
 ]
 
-[tool.pyright]
-include = ["ednews/**"]
-exclude = ["tests/**", "build", "ed_news.egg-info"]
-executionEnvironments = [ { root = "." } ]
-venvPath = "./.venv"
-reportMissingTypeStubs = false
-typeCheckingMode = "basic"
-reportMissingImports = false
+[tool.ty.src]
+include = ["ednews"]
+exclude = ["tests", "build", "ed_news.egg-info"]
+
+[tool.ty.environment]
+python = "./.venv"

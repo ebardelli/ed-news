@@ -14,6 +14,9 @@ serve:
 test target="":
     {{ if target == "crossref" { "RUN_CROSSREF_INTEGRATION=1" } else { "" } }} uv run pytest -q
 
+typecheck:
+    uv run ty check
+
 db:
     uv run ednews manage-db run-all
 

@@ -27,6 +27,7 @@ uv run ednews build --out-dir build              # build static site
 uv run ednews manage-db run-all --older-than-days 7  # maintenance
 uv run pytest -q                                 # run tests
 uv run pytest tests/test_foo.py::test_bar -v     # run single test
+uv run ty check                                  # type check (ty)
 ```
 
 The CLI is also accessible as `uv run python main.py <command>`. Justfile shortcuts: `just fetch`, `just build`, `just serve`, `just db`.

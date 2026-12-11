@@ -108,16 +108,10 @@ def cmd_postprocess(args: Any) -> None:
                 post_fn_for_feed = None
                 try:
                     proc_config = feed_map.get(fk, {}).get("processor")
-                    if proc_mod and hasattr(proc_mod, "resolve_postprocessor"):
+                    if proc_mod is not None:
                         post_fn_for_feed = proc_mod.resolve_postprocessor(
                             proc_config, preferred_proc_name=proc_name
                         )
-                    else:
-                        # Fallback: try the proc_name from CLI
-                        if proc_name and proc_mod:
-                            post_fn_for_feed = getattr(
-                                proc_mod, f"{proc_name}_postprocessor_db", None
-                            )
                 except Exception:
                     post_fn_for_feed = None
 

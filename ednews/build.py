@@ -20,6 +20,7 @@ import logging
 from . import config
 import duckdb
 import re
+from typing import Any
 
 MODEL_NAME = config.DEFAULT_MODEL
 
@@ -104,7 +105,7 @@ def _make_rss_description(item: dict) -> str:
     return "\n".join(parts).strip()
 
 
-def _strip_img_tags(html: str) -> str:
+def _strip_img_tags(html: str | None) -> str:
     """Return the input HTML with any <img ...> tags removed.
 
     This is a small, conservative sanitizer used at build time to ensure
@@ -112,7 +113,7 @@ def _strip_img_tags(html: str) -> str:
     site. It intentionally only strips <img> tags.
     """
     if not html:
-        return html or ""
+        return ""
     try:
         # Remove img tags (case-insensitive). Keep other markup intact.
         return re.sub(r"<img\b[^>]*>", "", str(html), flags=re.IGNORECASE)
@@ -282,6 +283,7 @@ def build(out_dir: Path = BUILD_DIR):
     """
     logger.info("building static site into %s", out_dir)
     # Load site metadata from JSON or INI planet files.
+    ctx: dict[str, Any]
     if PLANET_FILE.exists():
         if PLANET_FILE.suffix == ".json":
             try:
@@ -332,7 +334,7 @@ def build(out_dir: Path = BUILD_DIR):
             # configured `ARTICLES_DEFAULT_LIMIT` (with same-date expansion).
             ctx["articles"] = read_articles(DB_FILE, limit=config.ARTICLES_DEFAULT_LIMIT)
             logger.info("loaded %d articles from %s", len(ctx["articles"]), DB_FILE)
-            if get_similar_articles_by_doi and ctx.get("articles"):
+            if ctx.get("articles"):
                 try:
                     conn = sqlite3.connect(str(DB_FILE))
                     for art in ctx["articles"]:

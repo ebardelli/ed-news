@@ -57,9 +57,9 @@ from .migrations import migrate_db, migrate_add_items_url_hash
 
 # Provide an explicit manage_db module for backward compatibility. Importing
 # the module here keeps the public API surface stable and is friendlier to
-# static type checkers (Pyright prefers real module attributes over
+# static type checkers (they prefer real module attributes over
 # dynamically created ModuleType assignments).
-from . import manage_db  # type: ignore
+from . import manage_db
 
 __all__ = [
     # schema/conn

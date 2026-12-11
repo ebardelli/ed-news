@@ -1,5 +1,7 @@
 """Text normalization helpers shared across ingestion, build, and maintenance."""
 
+from typing import overload
+
 
 _MOJIBAKE_REPLACEMENTS = {
     "â€™": "’",
@@ -10,6 +12,10 @@ _MOJIBAKE_REPLACEMENTS = {
 }
 
 
+@overload
+def recover_mojibake(text: str) -> str: ...
+@overload
+def recover_mojibake(text: None) -> None: ...
 def recover_mojibake(text: str | None) -> str | None:
     """Recover UTF-8 bytes that were decoded as Latin-1.
 

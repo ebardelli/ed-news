@@ -25,7 +25,7 @@ from ednews import config as _config
 
 
 def _query_crossref_doi_by_title_uncached(
-    title: str, preferred_publication_id: str | None = None, timeout: int = 8
+    title: str | None, preferred_publication_id: str | None = None, timeout: int = 8
 ) -> str | None:
     """Lookup a DOI on Crossref by article title (uncached implementation).
 
@@ -35,7 +35,7 @@ def _query_crossref_doi_by_title_uncached(
 
     Parameters
     ----------
-    title : str
+    title : str | None
         Article title to search for.
     preferred_publication_id : str | None
         Optional DOI prefix to prefer when selecting a result.
@@ -159,17 +159,13 @@ def _query_crossref_doi_by_title_uncached(
     return None
 
 
+@lru_cache(maxsize=256)
 def _query_crossref_doi_by_title_cached(
     title: str | None,
     preferred_publication_id: str | None = None,
     timeout: int = 8,
 ) -> str | None:
     return _query_crossref_doi_by_title_uncached(title, preferred_publication_id, timeout)
-
-
-_query_crossref_doi_by_title_cached = lru_cache(maxsize=256)(
-    _query_crossref_doi_by_title_cached
-)
 
 
 def query_crossref_doi_by_title(
@@ -186,8 +182,9 @@ def query_crossref_doi_by_title(
     return _query_crossref_doi_by_title_cached(title, preferred_publication_id, timeout)
 
 
-query_crossref_doi_by_title.cache_clear = _query_crossref_doi_by_title_cached.cache_clear
-query_crossref_doi_by_title.cache_info = _query_crossref_doi_by_title_cached.cache_info
+# Expose the LRU cache controls on the public wrapper (used by tests).
+setattr(query_crossref_doi_by_title, "cache_clear", _query_crossref_doi_by_title_cached.cache_clear)
+setattr(query_crossref_doi_by_title, "cache_info", _query_crossref_doi_by_title_cached.cache_info)
 
 
 def _fetch_crossref_metadata_impl(
