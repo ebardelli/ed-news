@@ -195,12 +195,16 @@ Vector embeddings enable semantic similarity search:
 ### Static Site Generation
 
 The build process:
-1. Reads articles and headlines from SQLite
+1. Reads articles, headlines and the per-source firehose from SQLite (`read_articles`, `read_news_headlines`, `read_firehose_by_source`)
 2. Applies date-based limits with same-date expansion
-3. Filters empty/placeholder items
+3. Attaches similar-item suggestions from sqlite-vec embeddings over a single connection (`attach_similar_articles`, `attach_similar_headlines`)
 4. Renders Jinja2 templates
-5. Copies static assets (CSS, JS)
-6. Generates multiple RSS feeds (combined, articles-only, headlines-only)
+5. Generates the RSS feeds (`render_rss_feeds`: combined, research-only, headlines-only), filtering empty/placeholder items
+6. Copies static assets (CSS, JS) and exports tables to Parquet (`export_db_parquet`)
+
+Date strings in all their upstream formats are parsed by one helper, `build.parse_date`.
+
+Failure policy: optional pieces (embeddings/sqlite-vec, missing tables in a fresh DB, the Parquet export) log a warning and degrade gracefully. Other errors propagate, so a broken build fails the workflow before deploy instead of publishing a site with empty sections.
 
 ## Extension Points
 
@@ -243,7 +247,8 @@ The project uses pytest with:
 - Unit tests for individual functions
 - Integration tests for Crossref API (opt-in via `RUN_CROSSREF_INTEGRATION=1`)
 - Fixtures for test data in `tests/fixtures/`
-- Monkeypatching for external dependencies
+- Monkeypatching for external dependencies; HTTP is mocked with `responses`
+- An autouse fixture in `tests/conftest.py` points `config.DB_PATH` / `build.DB_FILE` at a per-test temp path, so tests never touch the real `ednews.db`
 
 ## Deployment
 
@@ -252,10 +257,12 @@ The site is served at `ed-news.ebardelli.com` by the `ed-news` Cloudflare Worker
 - `build/` is uploaded as Workers static assets, except `build/db/` (excluded via a generated `build/.assetsignore`).
 - The parquet exports in `build/db/` go to the `ed-news-db` R2 bucket instead, because `articles.parquet` is over the 25 MiB per-asset limit. `assets.run_worker_first: ["/db/*"]` routes those paths to `worker/index.js`, which streams them from R2 (binding `DB_EXPORTS`) with Range, conditional-request and CORS support. URLs are unchanged (`/db/articles.parquet`, ...).
 - `scripts/deploy.sh` (`just deploy`) runs the R2 upload and `wrangler deploy`. The `update ed-news website` workflow runs it after each build with the `CLOUDFLARE_TOKEN` secret, a Cloudflare API token with Account › Workers Scripts › Edit, Account › Workers R2 Storage › Edit, and Zone › Workers Routes › Edit on `ebardelli.com`.
-- The workflow also still publishes `build/` to GitHub Pages.
 - The SQLite working DB (`ednews.db`) is cached between CI runs in the same R2 bucket at `cache/ednews.db` (not public: the Worker only serves `db/*` keys). Both workflows restore and save it with `scripts/db-cache.sh get|put` (`just get-db` / `just put-db`).
+- Because both workflows read-modify-write that cached DB, they share the `ednews-db` concurrency group so runs are serialized and can't overwrite each other's changes.
+- Pushes to `main` only trigger the update workflow when code, feed config, dependencies or deploy files change (`paths:` filter); the scheduled runs are unaffected.
+- CI installs with `uv sync --no-dev`. The optional `CROSSREF_MAILTO` secret is passed to the fetch and maintenance steps so Crossref requests include a contact address (Crossref "polite pool").
 
-`main.py serve` serves a build locally for development.
+`ednews serve` serves a build locally for development.
 
 The Python package can be installed via:
 - `uv sync` (development)

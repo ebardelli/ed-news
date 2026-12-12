@@ -99,7 +99,7 @@ def resolve_postprocessor(
             fn = getattr(mod, f"{preferred_proc_name}_postprocessor_db", None)
             if fn:
                 return fn
-        except Exception:
+        except ImportError:
             pass
 
     # Final fallback: crossref_postprocessor_db if present

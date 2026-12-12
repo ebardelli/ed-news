@@ -6,12 +6,15 @@ DB connection, creating a requests session, and normalizing CLI dates.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import requests
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 from ednews import config
+
+logger = logging.getLogger("ednews.cli.common")
 
 
 def get_conn() -> sqlite3.Connection:
@@ -114,7 +117,7 @@ def finalize_maintenance_run(
                 manage_db.log_maintenance_run(
                     conn, name, status, started, finished, duration, details or {}
                 )
-            except Exception:
-                pass
+            except sqlite3.Error:
+                logger.warning("failed to log maintenance run", exc_info=True)
     except Exception:
-        pass
+        logger.warning("failed to record maintenance run", exc_info=True)

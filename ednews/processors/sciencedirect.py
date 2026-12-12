@@ -7,6 +7,10 @@ attempt enrichment by resolving DOIs and fetching Crossref metadata.
 import logging
 from typing import List
 import sqlite3
+
+import requests
+
+from .. import config
 from .. import crossref
 from .. import db as eddb
 
@@ -112,12 +116,9 @@ def enrich_sciencedirect(
                 cr = eddb.get_article_metadata(conn, norm) or None
             else:
                 cr = crossref.fetch_crossref_metadata(norm, conn=conn)
-        except Exception:
-            # Fall back to attempting the fetch if the existence check or metadata load fails
-            try:
-                cr = crossref.fetch_crossref_metadata(norm)
-            except Exception:
-                cr = None
+        except (sqlite3.Error, requests.RequestException) as e:
+            logger.warning("Metadata lookup failed for DOI %s: %s", norm, e)
+            cr = None
         if not cr:
             logger.info("CrossRef returned no metadata for DOI %s", norm)
             continue
@@ -181,7 +182,7 @@ def sciencedirect_feed_processor(
 
     try:
         resp = session.get(
-            feed_url, timeout=20, headers={"User-Agent": "ed-news-fetcher/1.0"}
+            feed_url, timeout=20, headers={"User-Agent": config.USER_AGENT}
         )
         resp.raise_for_status()
         parsed = feedparser.parse(resp.content)
@@ -189,8 +190,47 @@ def sciencedirect_feed_processor(
         logger.warning("sciencedirect_processor: failed to fetch %s: %s", feed_url, e)
         return []
 
+    # Preprocessors run in fetch worker threads, so open a thread-local,
+    # read-only lookup connection here rather than sharing the caller's.
+    db_conn = _open_lookup_conn()
+    try:
+        return _process_sciencedirect_entries(
+            parsed.entries, db_conn, publication_id=publication_id, issn=issn
+        )
+    finally:
+        if db_conn is not None:
+            db_conn.close()
+
+
+def _open_lookup_conn() -> sqlite3.Connection | None:
+    """Open a connection to the configured DB for title->DOI lookups, if it exists."""
+    from ednews import config as _cfg
+
+    if not _cfg.DB_PATH.exists():
+        return None
+    try:
+        return eddb.get_connection(str(_cfg.DB_PATH))
+    except sqlite3.Error:
+        logger.warning("sciencedirect_processor: could not open DB for title lookups")
+        return None
+
+
+def _lookup_doi_by_title(conn: sqlite3.Connection | None, title: str) -> str | None:
+    if conn is None:
+        return None
+    try:
+        art = eddb.get_article_by_title(conn, title)
+    except sqlite3.Error:
+        logger.debug("sciencedirect_processor: DB title lookup failed for %s", title)
+        return None
+    return art.get("doi") if art else None
+
+
+def _process_sciencedirect_entries(
+    entries, db_conn: sqlite3.Connection | None, publication_id=None, issn=None
+) -> list[dict]:
     out = []
-    for e in parsed.entries:
+    for e in entries:
         guid = e.get("id") or e.get("guid") or e.get("link") or e.get("title")
         title = e.get("title", "")
         link = e.get("link", "")
@@ -233,37 +273,18 @@ def sciencedirect_feed_processor(
                     )
                 )
                 if t_title and len(t_title) > 10:
-                    # Try to find a DOI for this title in the local DB first to avoid
-                    # performing a Crossref title lookup when the article is already known.
-                    try:
-                        from ednews import config as _cfg
-                        import sqlite3
-                        from ..db import get_article_by_title
-
-                        try:
-                            conn = sqlite3.connect(str(_cfg.DB_PATH))
-                            try:
-                                art = get_article_by_title(conn, t_title)
-                                if art and art.get("doi"):
-                                    entry["doi"] = art.get("doi")
-                                    logger.debug(
-                                        "sciencedirect_processor: found DOI %s for title %s from local DB",
-                                        art.get("doi"),
-                                        title,
-                                    )
-                                    out.append(entry)
-                                    continue
-                            finally:
-                                try:
-                                    conn.close()
-                                except Exception:
-                                    pass
-                        except Exception:
-                            # DB lookup failed; fall back to Crossref title lookup
-                            pass
-                    except Exception:
-                        # If imports fail, fall back to Crossref lookup
-                        pass
+                    # Try the local DB first to avoid a Crossref title lookup
+                    # when the article is already known.
+                    known_doi = _lookup_doi_by_title(db_conn, t_title)
+                    if known_doi:
+                        entry["doi"] = known_doi
+                        logger.debug(
+                            "sciencedirect_processor: found DOI %s for title %s from local DB",
+                            known_doi,
+                            title,
+                        )
+                        out.append(entry)
+                        continue
 
                     try:
                         found = crossref.query_crossref_doi_by_title(
@@ -369,8 +390,8 @@ def sciencedirect_postprocessor_db(
             # Normalize DOI
             try:
                 doi = feeds_mod.normalize_doi(doi) or doi
-            except Exception:
-                pass
+            except (AttributeError, TypeError):
+                logger.debug("DOI normalization failed", exc_info=True)
 
             # If article exists, try to reuse stored metadata; otherwise fetch from Crossref
             cr = None
@@ -379,11 +400,9 @@ def sciencedirect_postprocessor_db(
                     cr = eddb.get_article_metadata(conn, doi) or None
                 else:
                     cr = crossref_mod.fetch_crossref_metadata(doi, conn=conn)
-            except Exception:
-                try:
-                    cr = crossref_mod.fetch_crossref_metadata(doi)
-                except Exception:
-                    cr = None
+            except (sqlite3.Error, requests.RequestException) as e:
+                logger.warning("Metadata lookup failed for DOI %s: %s", doi, e)
+                cr = None
 
             authors = cr.get("authors") if isinstance(cr, dict) else None
             abstract = cr.get("abstract") if isinstance(cr, dict) else None
@@ -427,8 +446,8 @@ def sciencedirect_postprocessor_db(
                                 raw=raw,
                                 published=published_final,
                             )
-                        except Exception:
-                            pass
+                        except sqlite3.Error:
+                            logger.warning("sciencedirect postprocessor: failed to upsert article", exc_info=True)
 
                     # Attach DOI to corresponding items rows matching this feed and link/guid
                     try:
@@ -456,8 +475,8 @@ def sciencedirect_postprocessor_db(
                                     "UPDATE items SET doi = ? WHERE feed_id = ? AND url_hash = ?",
                                     (doi, feed_key, url_hash),
                                 )
-                        except Exception:
-                            pass
+                        except sqlite3.Error:
+                            logger.warning("sciencedirect postprocessor: failed to attach DOI to item", exc_info=True)
                         conn.commit()
                     except Exception:
                         logger.debug(

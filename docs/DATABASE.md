@@ -29,6 +29,8 @@ Stores feed items (articles) from RSS/Atom feeds.
 - `UNIQUE(url_hash)` - Prevents duplicate URLs
 - `UNIQUE(guid, link, title, published)` - Prevents duplicate entries
 
+**Indexes:** `idx_items_doi` on `(doi)`, `idx_items_feed_id` on `(feed_id)`
+
 ### `articles`
 
 Stores enriched article metadata (typically from Crossref).
@@ -50,6 +52,8 @@ Stores enriched article metadata (typically from Crossref).
 **Unique Constraints:**
 - `UNIQUE(doi)` - Each DOI appears only once
 
+**Indexes:** `idx_articles_feed_id` on `(feed_id)`, `idx_articles_published` on `(published)`
+
 ### `publications`
 
 Stores publication metadata for journals and sources.
@@ -63,6 +67,8 @@ Stores publication metadata for journals and sources.
 
 **Primary Key:**
 - `PRIMARY KEY (publication_id, issn)` - Composite key
+
+**Indexes:** `idx_publications_feed_id` on `(feed_id)` (used by the `combined_articles` view join)
 
 This table is synchronized from feed configurations via the `sync-publications` maintenance command.
 
@@ -85,6 +91,8 @@ Stores news headlines from news sites and RSS feeds.
 
 **Indexes:**
 - `idx_headlines_source_first_seen` on `(source, first_seen)` - For efficient queries
+
+All secondary indexes are declared in `ednews/db/schema.py` (`INDEXES`) and created with `IF NOT EXISTS` by `init_db()` (which runs at the start of every `ednews fetch`) and by `manage-db migrate`, so existing databases pick them up automatically.
 
 ### `maintenance_runs`
 

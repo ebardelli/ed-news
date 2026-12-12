@@ -1,5 +1,6 @@
 from .common import get_conn
 import logging
+import sqlite3
 from typing import Any
 
 logger = logging.getLogger("ednews.cli.db_init")
@@ -23,5 +24,5 @@ def cmd_db_init(args: Any) -> None:
     finally:
         try:
             conn.close()
-        except Exception:
+        except sqlite3.Error:
             pass

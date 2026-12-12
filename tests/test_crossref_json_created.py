@@ -1,34 +1,19 @@
-import json
+import re
 from pathlib import Path
+
+import responses
 
 from ednews import crossref
 
 
-def test_fetch_crossref_metadata_prefers_json_created(monkeypatch):
+@responses.activate
+def test_fetch_crossref_metadata_prefers_json_created():
     fixture = Path(__file__).resolve().parent / 'fixtures' / 'crossref_json_created_fixture.json'
-    data_text = fixture.read_text(encoding='utf-8')
-
-    class DummyResp:
-        def __init__(self, content_bytes, is_json=True):
-            self._content = content_bytes
-            self.is_json = is_json
-
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            if self.is_json:
-                return json.loads(self._content.decode('utf-8'))
-            raise ValueError("not json")
-
-        @property
-        def content(self):
-            return self._content
-
-    def fake_get(url, headers=None, timeout=None):
-        return DummyResp(data_text.encode('utf-8'))
-
-    monkeypatch.setattr(crossref, 'requests', type('R', (), {'get': staticmethod(fake_get)}))
+    responses.get(
+        re.compile(r"https://api\.crossref\.org/works/.*"),
+        body=fixture.read_text(encoding='utf-8'),
+        content_type="application/json",
+    )
 
     res = crossref.fetch_crossref_metadata('10.1000/jsoncreated')
     assert isinstance(res, dict)

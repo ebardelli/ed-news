@@ -26,9 +26,11 @@ cd ed-news
 # Install uv if not already installed
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Sync dependencies
+# Sync dependencies (includes the `dev` group: pytest, ty, black, responses)
 uv sync
 ```
+
+Runtime dependencies live in `[project].dependencies`; test and tooling dependencies live in `[dependency-groups].dev` in `pyproject.toml`. CI installs with `uv sync --no-dev`.
 
 #### Using pip
 
@@ -222,7 +224,20 @@ uv run pytest -x
 
 ### Test Structure
 
-Tests use pytest with fixtures defined in `conftest.py`:
+`tests/conftest.py` has an autouse fixture that points `config.DB_PATH` and `build.DB_FILE` at a per-test temp path, so tests never read or write your real `ednews.db`. Tests that need data create their own DB.
+
+Mock HTTP with [`responses`](https://github.com/getsentry/responses) rather than monkeypatching `requests`; `ednews.http` calls `requests.request` directly:
+
+```python
+import responses
+
+@responses.activate
+def test_lookup():
+    responses.get("https://api.crossref.org/works/10.1/x", json={"message": {...}})
+    ...
+```
+
+Fixtures can also be defined locally, for example:
 
 ```python
 # tests/conftest.py

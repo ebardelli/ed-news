@@ -1,6 +1,10 @@
+import sqlite3
+import logging
 from typing import Dict, List, Any, cast
 from bs4 import BeautifulSoup
 from ednews import feeds as feeds_mod
+
+logger = logging.getLogger("ednews.processors.edworkingpapers")
 
 
 def edworkingpapers_processor(
@@ -195,7 +199,7 @@ def edworkingpapers_postprocessor_db(
                                 inrun_cache[suffix] = True
                                 continue
             except Exception:
-                pass
+                logger.debug("edworkingpapers: in-run DOI cache check failed", exc_info=True)
 
             # Fetch the article page
             html = None
@@ -255,7 +259,7 @@ def edworkingpapers_postprocessor_db(
                         if tt and tt.string:
                             title = tt.string.strip()
             except Exception:
-                pass
+                logger.debug("edworkingpapers: title extraction failed", exc_info=True)
 
             # 3) Authors: look for meta citation_author or a authors block
             try:
@@ -277,7 +281,7 @@ def edworkingpapers_postprocessor_db(
                         if cleaned:
                             authors = ", ".join(cleaned)
             except Exception:
-                pass
+                logger.debug("edworkingpapers: author extraction failed", exc_info=True)
 
             # 4) Abstract: prefer meta[name="abstract"] first (site includes
             # an abstract meta tag in the header). If absent, prefer the body
@@ -382,7 +386,7 @@ def edworkingpapers_postprocessor_db(
                                 if found:
                                     abstract = found.get_text(" ", strip=True)
             except Exception:
-                pass
+                logger.debug("edworkingpapers: abstract extraction failed", exc_info=True)
 
             # 5) Published date: look for time[datetime] or meta citation_publication_date
             try:
@@ -399,7 +403,7 @@ def edworkingpapers_postprocessor_db(
                             pval = m2.get("content")
                             published = str(pval) if pval is not None else published
             except Exception:
-                pass
+                logger.debug("edworkingpapers: published date extraction failed", exc_info=True)
 
             # Normalize published to date-only (YYYY-MM-DD) when possible.
             if published:
@@ -471,11 +475,11 @@ def edworkingpapers_postprocessor_db(
                                     "UPDATE items SET doi = ? WHERE feed_id = ? AND url_hash = ?",
                                     (doi, feed_key, url_hash),
                                 )
-                            except Exception:
-                                pass
+                            except sqlite3.Error:
+                                logger.warning("edworkingpapers: failed to attach DOI to item", exc_info=True)
                             conn.commit()
-                        except Exception:
-                            pass
+                        except sqlite3.Error:
+                            logger.warning("edworkingpapers: failed to commit DOI update", exc_info=True)
                 except Exception:
                     continue
         except Exception:

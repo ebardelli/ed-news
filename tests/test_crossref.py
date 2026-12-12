@@ -1,14 +1,25 @@
+import re
+
+import responses
+
 from ednews import crossref
+
+CROSSREF_JSON = re.compile(r"https://api\.crossref\.org/works/.*")
+CROSSREF_XML = re.compile(r"http://dx\.crossref\.org/.*")
 
 
 def test_query_crossref_no_title(monkeypatch):
     assert crossref.query_crossref_doi_by_title('') is None
 
 
+@responses.activate
 def test_fetch_crossref_metadata_invalid(monkeypatch):
-    # Requesting a fake DOI should return None (network is not mocked here)
+    # Unknown DOI: Crossref answers 404 on both endpoints -> None, no retries.
+    responses.get(CROSSREF_JSON, status=404)
+    responses.get(CROSSREF_XML, status=404)
     res = crossref.fetch_crossref_metadata('10.0000/invalid-doi')
-    assert res is None or isinstance(res, dict)
+    assert res is None
+    assert len(responses.calls) == 2
 
 
 def test_normalize_crossref_datetime():
@@ -25,22 +36,14 @@ def test_normalize_crossref_datetime():
     assert crossref.normalize_crossref_datetime("2025-10-14T12:34:56") == "2025-10-14T12:34:56+00:00"
 
 
+@responses.activate
 def test_fetch_crossref_metadata_parses_unixref(monkeypatch):
     import pathlib
     fixture_path = pathlib.Path(__file__).parent / 'fixtures' / 'crossref_unixref.xml'
     sample_xml = fixture_path.read_text(encoding='utf-8')
 
-    class DummyResp:
-        def __init__(self, content_bytes):
-            self.content = content_bytes
-
-        def raise_for_status(self):
-            return None
-
-    def fake_get(url, headers=None, timeout=None):
-        return DummyResp(sample_xml.encode('utf-8'))
-
-    monkeypatch.setattr(crossref, 'requests', type('R', (), {'get': staticmethod(fake_get)}))
+    responses.get(CROSSREF_JSON, body=sample_xml)  # not JSON -> XML fallback
+    responses.get(CROSSREF_XML, body=sample_xml)
 
     res = crossref.fetch_crossref_metadata('10.1234/example.doi')
     assert isinstance(res, dict)

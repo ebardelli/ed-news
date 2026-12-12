@@ -40,8 +40,8 @@ def has_new_entries(entries: List[Dict], conn) -> bool:
             cur.execute("SELECT 1 FROM headlines WHERE link = ? LIMIT 1", (link,))
             if cur.fetchone():
                 continue
-        except Exception:
-            pass
+        except sqlite3.Error:
+            logger.warning("headline existence check failed", exc_info=True)
         return True
     return False
 

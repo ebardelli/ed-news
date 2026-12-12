@@ -1,6 +1,7 @@
 """PACE scrapers for edpolicyinca.org — publications and commentaries."""
 
 import logging
+import sqlite3
 from typing import List, Dict
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
@@ -195,16 +196,16 @@ def _normalize_published(raw: str) -> str:
         try:
             dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
             return dt.date().isoformat()
-        except Exception:
+        except (TypeError, ValueError, IndexError, OverflowError):
             pass
         try:
             from email.utils import parsedate_to_datetime
             dt = parsedate_to_datetime(s)
             return dt.date().isoformat()
-        except Exception:
+        except (TypeError, ValueError, IndexError, OverflowError):
             pass
     except Exception:
-        pass
+        logger.debug("edpolicyinca: date parsing failed", exc_info=True)
     return s
 
 
@@ -257,8 +258,8 @@ def _postprocessor_db(conn, feed_key: str, entries) -> int:
                         (synthetic_doi, feed_key, link),
                     )
                     conn.commit()
-                except Exception:
-                    pass
+                except sqlite3.Error:
+                    logger.warning("edpolicyinca: failed to set synthetic DOI", exc_info=True)
         except Exception as exc:
             logger.warning("upsert_article failed for %s: %s", link, exc)
 

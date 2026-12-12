@@ -206,8 +206,8 @@ def rematch_publication_dois(
                 try:
                     if feeds_mod and hasattr(feeds_mod, "normalize_doi"):
                         doi = feeds_mod.normalize_doi(doi) or doi
-                except Exception:
-                    pass
+                except (AttributeError, TypeError):
+                    logger.debug("DOI normalization failed", exc_info=True)
 
                 try:
                     # If this entry corresponds to an existing article id, update that

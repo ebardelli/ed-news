@@ -42,7 +42,7 @@ def test_fetch_latest_journal_works_enriches_with_crossref(monkeypatch, tmp_path
     # Mock fetch_crossref_metadata to return enriched data including raw XML/text
     fake_cr = {"authors": "Alice, Bob", "abstract": "Enriched abstract", "raw": "<xml>...</xml>", "published": "2025-10-01"}
 
-    monkeypatch.setattr("ednews.crossref.fetch_crossref_metadata", lambda doi, timeout=10: fake_cr)
+    monkeypatch.setattr("ednews.crossref.fetch_crossref_metadata", lambda doi, timeout=10, conn=None, force=False: fake_cr)
 
     # feeds list entry: (feed_id, title, url, publication_id, issn)
     feeds = [("feed1", "Feed One", "http://example.com", "pub1", "1234-5678")]

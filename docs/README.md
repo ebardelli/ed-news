@@ -79,8 +79,8 @@ Learn more in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 1. Edit `research.json` or `news.json`
 2. Add feed configuration with appropriate processor
-3. Run `uv run python main.py fetch`
-4. Verify with `uv run python main.py build`
+3. Run `uv run ednews fetch`
+4. Verify with `uv run ednews build`
 
 See [CONFIGURATION.md](CONFIGURATION.md) for details.
 
@@ -95,7 +95,7 @@ See [PROCESSORS.md](PROCESSORS.md) for details.
 
 ### Debugging Issues
 
-1. Enable verbose logging: `uv run python main.py fetch -v`
+1. Enable verbose logging: `uv run ednews fetch -v`
 2. Check database: `sqlite3 ednews.db`
 3. Review logs for errors
 4. Test processors individually

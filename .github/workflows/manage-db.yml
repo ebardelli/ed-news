@@ -13,8 +13,11 @@ on:
 
 permissions:
   contents: read
-  id-token: write
-  pages: write
+
+# Shared with update-ed-news.yml: both read-modify-write ednews.db in R2.
+concurrency:
+  group: ednews-db
+  cancel-in-progress: false
 
 jobs:
   update-site:
@@ -51,17 +54,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --no-dev
 
       - name: Run DB maintenance
+        env:
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
         run: |
-          uv run python main.py manage-db run-all --older-than-days 7
+          uv run ednews manage-db run-all --older-than-days 7
           if [ "${{ inputs.rematch_wrong }}" = "true" ]; then
             uv run ednews manage-db rematch-dois --reverify-dois
           fi
           uv run ednews manage-db rematch-dois --only-missing
           uv run ednews manage-db remove-feed-articles
-          uv run python main.py manage-db fix-encoding
+          uv run ednews manage-db fix-encoding
 
       - name: Upload ednews.db to R2 cache
         run: scripts/db-cache.sh put

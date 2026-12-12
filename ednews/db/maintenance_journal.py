@@ -1,6 +1,6 @@
 """Journal works fetcher (Crossref) extracted from maintenance.py."""
 
-import logging, sqlite3, time, os, requests
+import logging, sqlite3, time, requests
 
 logger = logging.getLogger("ednews.manage_db.maintenance.journal")
 
@@ -50,18 +50,12 @@ def fetch_latest_journal_works(
         if not issn:
             continue
         try:
-            ua = None
-            try:
-                from ednews import config as _cfg
+            from ednews import config as _cfg
 
-                ua = getattr(_cfg, "USER_AGENT", None)
-            except Exception:
-                ua = None
             headers = {
-                "User-Agent": ua or "ed-news-fetcher/1.0",
+                "User-Agent": _cfg.crossref_user_agent(),
                 "Accept": "application/json",
             }
-            mailto = os.environ.get("CROSSREF_MAILTO", "your_email@example.com")
             base_url = f"https://api.crossref.org/journals/{issn}/works"
             filter_parts = ["type:journal-article"]
             if date_filter_type and from_date:
@@ -82,9 +76,10 @@ def fetch_latest_journal_works(
                     "order": "desc",
                     "filter": base_filter,
                     "rows": min(1000, remaining),
-                    "mailto": mailto,
                     "cursor": cursor,
                 }
+                if _cfg.CROSSREF_MAILTO:
+                    params["mailto"] = _cfg.CROSSREF_MAILTO
                 resp = None
                 last_exc = None
                 for attempt in range(1, attempts + 1):
@@ -168,15 +163,10 @@ def fetch_latest_journal_works(
                     try:
                         from ednews.crossref import fetch_crossref_metadata
 
-                        # Some fetchers accept a conn kwarg; try with conn first, fall back to no-conn
                         try:
                             cr = fetch_crossref_metadata(norm, conn=conn)
-                        except TypeError:
-                            try:
-                                cr = fetch_crossref_metadata(norm)
-                            except Exception:
-                                cr = None
-                        except Exception:
+                        except requests.RequestException as e:
+                            logger.warning("Crossref fetch failed for DOI %s: %s", norm, e)
                             cr = None
                         # Ensure we have a dict or None
                         if cr is None or not isinstance(cr, dict):

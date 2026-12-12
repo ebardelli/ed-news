@@ -21,11 +21,11 @@ def normalize_date_ymd(s) -> str | None:
         return None
     try:
         return datetime.fromisoformat(s.replace("Z", "+00:00")).date().isoformat()
-    except Exception:
+    except (TypeError, ValueError, IndexError, OverflowError):
         pass
     try:
         return parsedate_to_datetime(s).date().isoformat()
-    except Exception:
+    except (TypeError, ValueError, IndexError, OverflowError):
         pass
     for fmt in (
         "%Y-%m-%dT%H:%M:%S.%f",

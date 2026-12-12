@@ -9,6 +9,7 @@ import hashlib
 import html
 import json
 import logging
+import sqlite3
 import re
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -144,7 +145,7 @@ def fetch_feed(
         if pp:
             try:
                 return datetime(*pp[:6]).date().isoformat()
-            except Exception:
+            except (TypeError, ValueError, IndexError, OverflowError):
                 pass
         # fallback: try to extract YYYY-MM-DD from string
         pub_s = e.get("published") or ""
@@ -309,7 +310,7 @@ def extract_doi_from_entry(entry) -> str | None:
                 if feed_pid:
                     return normalize_doi(f"{feed_pid}/{suffix}")
     except Exception:
-        pass
+        logger.debug("DOI extraction from link failed", exc_info=True)
     text_candidates = []
     if entry.get("summary"):
         text_candidates.append(entry.get("summary"))
@@ -410,8 +411,8 @@ def _refresh_existing_item_fields(cur, item_id: int, entry: dict) -> None:
                 """,
                 (new_summary, new_authors, item_id),
             )
-        except Exception:
-            pass
+        except sqlite3.Error:
+            logger.warning("failed to refresh fields for existing item", exc_info=True)
 
 
 def _try_attach_doi_to_existing(
@@ -436,8 +437,8 @@ def _try_attach_doi_to_existing(
                 title=entry.get("title"), authors=None, abstract=None,
                 feed_id=feed_id, publication_id=feed_pub_id, issn=feed_issn,
             )
-        except Exception:
-            pass
+        except sqlite3.Error:
+            logger.warning("failed to ensure article row for DOI", exc_info=True)
         try:
             cur.execute("UPDATE items SET doi = ? WHERE id = ?", (maybe_doi, existing_id))
             conn.commit()
@@ -587,8 +588,8 @@ def save_entries(conn, feed_id, feed_title, entries):
             if not entry_has_content(e):
                 logger.debug("skipping empty entry for feed %s: %r", feed_id, e)
                 continue
-        except Exception:
-            pass
+        except (AttributeError, TypeError):
+            logger.debug("entry_has_content check failed", exc_info=True)
         try:
             title_val = e.get("title") or ""
             if isinstance(title_val, str):
@@ -599,8 +600,8 @@ def save_entries(conn, feed_id, feed_title, entries):
                         "skipping filtered title '%s' for feed %s", title_val, feed_id
                     )
                     continue
-        except Exception:
-            pass
+        except (AttributeError, TypeError):
+            logger.debug("title filter check failed", exc_info=True)
         try:
             link_val = (e.get("link") or "").strip()
             url_hash = None

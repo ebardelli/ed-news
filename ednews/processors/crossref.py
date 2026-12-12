@@ -7,6 +7,7 @@ which accepts a list of feed entry dicts and returns an enriched list.
 
 from typing import List
 import logging
+import sqlite3
 
 from ednews import crossref as cr
 from ednews import feeds as feeds_mod
@@ -165,13 +166,13 @@ def crossref_postprocessor_db(
 
             try:
                 doi = feeds_mod.normalize_doi(doi) or doi
-            except Exception:
-                pass
+            except (AttributeError, TypeError):
+                logger.debug("DOI normalization failed", exc_info=True)
 
             # Avoid repeated network lookups when article exists. If the
             # article already has Crossref-derived metadata (raw, authors,
             # and abstract) skip it. If some pieces are missing, perform a
-            # network lookup (do not pass the DB conn to force fetching).
+            # network lookup.
             cr = None
             try:
                 if eddb.article_exists(conn, doi):
@@ -199,10 +200,12 @@ def crossref_postprocessor_db(
                         # nothing to do for this DOI
                         continue
 
-                    # Otherwise, fetch from Crossref (force network fetch when requested)
+                    # Metadata is incomplete: force a network fetch, otherwise
+                    # fetch_crossref_metadata short-circuits because the
+                    # article already exists.
                     try:
                         cr = crossref_mod.fetch_crossref_metadata(
-                            doi, conn=conn, force=force
+                            doi, conn=conn, force=True
                         )
                     except Exception:
                         cr = None
@@ -215,11 +218,9 @@ def crossref_postprocessor_db(
                         )
                     except Exception:
                         cr = None
-            except Exception:
-                try:
-                    cr = crossref_mod.fetch_crossref_metadata(doi)
-                except Exception:
-                    cr = None
+            except sqlite3.Error as e:
+                logger.warning("DB lookup failed for DOI %s: %s", doi, e)
+                cr = None
 
             authors = cr.get("authors") if isinstance(cr, dict) else None
             abstract = cr.get("abstract") if isinstance(cr, dict) else None
@@ -260,8 +261,8 @@ def crossref_postprocessor_db(
                             raw=raw,
                             published=published_final,
                         )
-                    except Exception:
-                        pass
+                    except sqlite3.Error:
+                        logger.warning("crossref postprocessor: failed to upsert article", exc_info=True)
 
                 # Attach DOI to items rows (by link/guid/url_hash)
                 try:
@@ -286,11 +287,11 @@ def crossref_postprocessor_db(
                                 "UPDATE items SET doi = ? WHERE feed_id = ? AND url_hash = ?",
                                 (doi, feed_key, url_hash),
                             )
-                    except Exception:
-                        pass
+                    except sqlite3.Error:
+                        logger.warning("crossref postprocessor: failed to attach DOI to item", exc_info=True)
                     conn.commit()
-                except Exception:
-                    pass
+                except sqlite3.Error:
+                    logger.warning("crossref postprocessor: failed to commit", exc_info=True)
         except Exception:
             continue
     return updated

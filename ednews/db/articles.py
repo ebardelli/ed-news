@@ -33,8 +33,8 @@ def upsert_article(
             if any(tnorm == f.strip().lower() for f in filters):
                 logger.info("Skipping upsert for filtered title=%s doi=%s", title, doi)
                 return False
-    except Exception:
-        pass
+    except (AttributeError, TypeError):
+        logger.debug("title filter check failed", exc_info=True)
     logger.debug(
         "Upserting article doi=%s feed_id=%s publication_id=%s",
         doi,
@@ -176,8 +176,8 @@ def ensure_article_row(
                     doi,
                 )
                 return None
-    except Exception:
-        pass
+    except (AttributeError, TypeError):
+        logger.debug("title filter check failed", exc_info=True)
     try:
         cur.execute(
             "INSERT OR IGNORE INTO articles (doi, title, authors, abstract, feed_id, publication_id, issn, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

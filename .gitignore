@@ -10,3 +10,4 @@ build/
 cache
 
 scripts/make_cache.py
+.env

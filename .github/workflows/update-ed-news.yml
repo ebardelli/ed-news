@@ -7,11 +7,26 @@ on:
       timezone: "America/Los_Angeles"
   push:
     branches: [ main ]
+    paths:
+      - 'ednews/**'
+      - 'research.json'
+      - 'news.json'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'worker/**'
+      - 'wrangler.jsonc'
+      - 'scripts/deploy.sh'
+      - 'scripts/db-cache.sh'
+      - '.github/workflows/update-ed-news.yml'
 
 permissions:
   contents: read
-  id-token: write
-  pages: write
+
+# Both workflows download ednews.db from R2, modify it, and upload it back.
+# Serialize them so overlapping runs can't overwrite each other's changes.
+concurrency:
+  group: ednews-db
+  cancel-in-progress: false
 
 jobs:
   update-site:
@@ -48,17 +63,18 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --no-dev
 
       - name: Fetch and build website
+        env:
+          # Optional: contact address for Crossref's polite pool (see ednews/config.py)
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
         run: |
-          uv run python main.py fetch
-
-          uv run python main.py issn-lookup --date-filter-type created --from-date '2025-01-01' --per-journal 100
+          uv run ednews fetch
+          uv run ednews issn-lookup --date-filter-type created --from-date '2025-01-01' --per-journal 100
           uv run ednews postprocess
-          
-          uv run python main.py embed
-          uv run python main.py build
+          uv run ednews embed
+          uv run ednews build
 
       - name: Upload ednews.db to R2 cache
         run: scripts/db-cache.sh put
@@ -69,17 +85,6 @@ jobs:
         run: scripts/deploy.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
-
-      # Deploy build to GitHub Pages
-      - name: Setup Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: 'build/'
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
       - name: Minimize uv cache
         run: uv cache prune --ci

@@ -77,11 +77,7 @@ def init_db(conn: sqlite3.Connection):
         )
         """,
     )
-    cur.execute(
-        """
-        CREATE INDEX IF NOT EXISTS idx_headlines_source_first_seen ON headlines (source, first_seen)
-        """,
-    )
+    ensure_indexes(conn)
 
     cur.execute(
         """
@@ -108,6 +104,27 @@ def init_db(conn: sqlite3.Connection):
         logger.debug("migrations module not available for create_combined_view")
     conn.commit()
     logger.debug("initialized database")
+
+
+# Secondary indexes. Created with IF NOT EXISTS so init_db (which runs at the
+# start of every `ednews fetch`) adds any missing ones to existing databases.
+INDEXES = {
+    "idx_headlines_source_first_seen": "headlines (source, first_seen)",
+    # DOI lookups during fetch/rematch (articles.doi is already UNIQUE)
+    "idx_items_doi": "items (doi)",
+    "idx_items_feed_id": "items (feed_id)",
+    "idx_articles_feed_id": "articles (feed_id)",
+    # Build orders recent articles by date
+    "idx_articles_published": "articles (published)",
+    # combined_articles view joins publications on feed_id
+    "idx_publications_feed_id": "publications (feed_id)",
+}
+
+
+def ensure_indexes(conn: sqlite3.Connection) -> None:
+    cur = conn.cursor()
+    for name, target in INDEXES.items():
+        cur.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {target}")
 
 
 def create_combined_view(conn: sqlite3.Connection):

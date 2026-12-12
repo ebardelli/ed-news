@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 from typing import Any
 from .common import get_conn, get_session
 
@@ -166,5 +167,5 @@ def cmd_postprocess(args: Any) -> None:
     finally:
         try:
             conn.close()
-        except Exception:
+        except sqlite3.Error:
             pass

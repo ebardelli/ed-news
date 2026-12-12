@@ -95,7 +95,8 @@ def fetch_site(session: Any, site_cfg: Dict) -> List[Dict]:  # session duck-type
                     "title": e.get("title", ""),
                     "link": e.get("link", ""),
                     "summary": e.get("summary", ""),
-                    "published": e.get("published", e.get("updated", "")),
+                    # dict.get bypasses feedparser's deprecated updated->published alias
+                    "published": dict.get(e, "published") or dict.get(e, "updated") or "",
                 }
             )
         return out

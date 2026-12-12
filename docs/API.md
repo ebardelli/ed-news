@@ -20,6 +20,8 @@ ROOT: Path                          # Project root directory
 RESEARCH_JSON: Path                 # Path to research.json
 DB_PATH: Path                       # Path to ednews.db
 USER_AGENT: str                     # HTTP User-Agent header
+CROSSREF_MAILTO: str | None         # From $CROSSREF_MAILTO; contact for Crossref's polite pool
+crossref_user_agent() -> str        # USER_AGENT plus site link and mailto (Crossref requests)
 DEFAULT_MODEL: str                  # Default embedding model
 CROSSREF_TIMEOUT: int               # Crossref API timeout (seconds)
 CROSSREF_CONNECT_TIMEOUT: int       # Crossref connect timeout (seconds)
@@ -34,6 +36,7 @@ FEED_SITE_LINK: str                 # RSS feed site link
 FEED_TITLE_COMBINED: str            # Combined feed title
 FEED_TITLE_ARTICLES: str            # Articles-only feed title
 FEED_TITLE_HEADLINES: str           # Headlines-only feed title
+FEED_TITLE_RESEARCH: str            # Site menu label for the research feed link
 TITLE_FILTERS: list                 # Titles to exclude from processing
 ```
 
@@ -313,13 +316,18 @@ def query_crossref_doi_by_title(title: str,
 
 ```python
 def fetch_crossref_metadata(doi: str, timeout: int = 10,
-                           conn: sqlite3.Connection | None = None) -> dict | None:
+                           conn: sqlite3.Connection | None = None,
+                           force: bool = False) -> dict | None:
     """Fetch Crossref metadata for a DOI.
     
     Args:
         doi: Digital Object Identifier.
         timeout: HTTP timeout in seconds.
-        conn: Optional SQLite connection (reserved for future use).
+        conn: Optional SQLite connection. When given (and force is False),
+            returns None without a network call if the DOI is already in
+            `articles`. Without it no DB check is made; the module never
+            opens the database itself.
+        force: Skip the existing-DOI short-circuit and always fetch.
     
     Returns:
         Dict with keys: authors, abstract, raw, published, or None if failed.
@@ -664,3 +672,16 @@ Most functionality is available via both CLI and Python API:
 | `headlines` | `news.fetch_all()` |
 
 The CLI (`ednews.cli`) is a thin wrapper around the Python API.
+
+## `ednews.http`
+
+Retrying HTTP helpers used for Crossref.
+
+```python
+def request_with_retries(method, url, params=None, headers=None, timeout=(5, 30),
+                         retries=3, backoff=0.3, status_forcelist=None) -> requests.Response
+def get_json(url, ...) -> Any        # None if the body is not valid JSON
+def get_text(url, ...) -> str
+```
+
+Only transient failures are retried, with exponential backoff and jitter: connection errors, timeouts, and statuses in `status_forcelist` (default 429/500/502/503/504). Other HTTP errors such as 404 raise `requests.HTTPError` immediately. Counters are kept in `ednews.http.metrics`.

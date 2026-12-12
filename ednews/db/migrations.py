@@ -208,6 +208,10 @@ def migrate_db(conn):
         migrate_add_items_authors(conn)
         totals = migrate_normalize_published_dates(conn)
         logger.info("migrate_normalize_published_dates: %s", totals)
+        from .schema import ensure_indexes
+
+        ensure_indexes(conn)
+        conn.commit()
         return True
     except Exception:
         logger.exception("migrate_db failed")

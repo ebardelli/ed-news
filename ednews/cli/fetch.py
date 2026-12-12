@@ -428,7 +428,7 @@ def cmd_fetch(args: Any) -> None:
                                             res.get("key"),
                                         )
                     except Exception:
-                        pass
+                        logger.warning("postprocessor dispatch failed", exc_info=True)
                 except Exception as e:
                     logger.exception(
                         "Failed to save entries for %s: %s", res.get("key"), e

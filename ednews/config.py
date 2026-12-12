@@ -4,6 +4,7 @@ Defines root paths for planet files, the default SQLite DB path, user-agent
 string for HTTP requests, and the default embedding model name.
 """
 
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +15,20 @@ DB_PATH = ROOT / "ednews.db"
 # Embedding config
 USER_AGENT = "ed-news-fetcher/1.0"
 DEFAULT_MODEL = "nomic-embed-text-v1.5"
+
+# Crossref "polite pool": requests whose User-Agent includes a mailto get more
+# reliable service. Set CROSSREF_MAILTO in the environment (e.g. a GitHub
+# Actions secret) rather than committing an address.
+CROSSREF_MAILTO = os.environ.get("CROSSREF_MAILTO", "").strip() or None
+
+
+def crossref_user_agent() -> str:
+    """User-Agent for Crossref requests, including a mailto when configured."""
+    contact = FEED_SITE_LINK
+    if CROSSREF_MAILTO:
+        contact = f"{contact}; mailto:{CROSSREF_MAILTO}"
+    return f"{USER_AGENT} ({contact})"
+
 
 # Crossref / HTTP fetch settings
 # Read timeout (seconds) for Crossref API responses. Can be overridden by passing
@@ -40,7 +55,7 @@ ARTICLES_DEFAULT_LIMIT = 20
 # legacy limit-based behavior.
 ARTICLES_INCLUDE_LAST_DAYS = 30
 
-# Default number of headlienes to include on the site build. When more than this
+# Default number of headlines to include on the site build. When more than this
 # number of headlines share the same DATE(published) as the Nth headline, all
 # headlines for that date are included.
 HEADLINES_DEFAULT_LIMIT = 20
@@ -61,6 +76,8 @@ FEED_SITE_LINK = "https://ed-news.ebardelli.com/"
 FEED_TITLE_COMBINED = "Latest Education News"
 FEED_TITLE_ARTICLES = "Latest Education Articles"
 FEED_TITLE_HEADLINES = "Latest Education Headlines"
+# Label for the research feed link on the site menu
+FEED_TITLE_RESEARCH = "Ed Research"
 
 # Titles to exclude from processing/saving. Comparison is done on the
 # trimmed, lowercased title string. Add additional blacklist titles here.

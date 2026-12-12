@@ -51,7 +51,7 @@ def _query_crossref_doi_by_title_uncached(
         return None
     try:
         headers = {
-            "User-Agent": getattr(_config, "USER_AGENT", "ed-news-fetcher/1.0"),
+            "User-Agent": _config.crossref_user_agent(),
             "Accept": "application/json",
         }
         params = {"query.title": title, "rows": 20}
@@ -110,13 +110,13 @@ def _query_crossref_doi_by_title_uncached(
                         suffix = d.split("/", 1)[1]
                         if suffix.startswith(pref):
                             return True
-                    except Exception:
+                    except IndexError:
                         pass
                 # As a last resort, check for '/{pref}' followed by a non-alnum or end
                 try:
                     if re.search(r"/" + re.escape(pref) + r"(?:[^a-z0-9]|$)", d):
                         return True
-                except Exception:
+                except re.error:
                     pass
                 return False
 
@@ -214,39 +214,21 @@ def _fetch_crossref_metadata_impl(
     """
     if not doi:
         return None
-    # If this DOI already exists in the local articles DB, skip the
-    # Crossref network lookup to avoid unnecessary API requests. Import
-    # and open the DB connection lazily to avoid circular imports. The
-    # `force` flag can be used to bypass this short-circuit when callers
-    # explicitly want to re-fetch metadata (e.g. during rematching).
-    try:
+    # If this DOI already exists in the caller's DB, skip the Crossref network
+    # lookup. `force` bypasses this (e.g. during rematching). Without a `conn`
+    # no DB check is made: this module never opens the database on its own.
+    if conn is not None and not force:
         from ednews.db import article_exists
 
-        if conn is not None:
-            try:
-                if (not force) and article_exists(conn, doi):
-                    logger.debug(
-                        "Skipping CrossRef lookup for DOI %s because it already exists in DB",
-                        doi,
-                    )
-                    return None
-            except Exception:
-                pass
-        else:
-            try:
-                from ednews import config as _cfg
-
-                with sqlite3.connect(str(_cfg.DB_PATH)) as _conn:
-                    if (not force) and article_exists(_conn, doi):
-                        logger.debug(
-                            "Skipping CrossRef lookup for DOI %s because it already exists in DB",
-                            doi,
-                        )
-                        return None
-            except Exception:
-                pass
-    except Exception:
-        pass
+        try:
+            if article_exists(conn, doi):
+                logger.debug(
+                    "Skipping CrossRef lookup for DOI %s because it already exists in DB",
+                    doi,
+                )
+                return None
+        except sqlite3.Error:
+            logger.warning("article_exists check failed for DOI %s", doi, exc_info=True)
     # Try to fetch JSON from the Crossref REST API first and prefer the
     # message.created -> date-parts field for determining a publication date.
     # If JSON isn't available or parsing fails, fall back to the unixref XML
@@ -254,19 +236,14 @@ def _fetch_crossref_metadata_impl(
     # quote DOI path component safely (don't quote slashes inside DOI suffix)
     quoted = quote(doi, safe="/:")
     json_url = f"https://api.crossref.org/works/{quoted}"
-    json_headers = {"Accept": "application/json", "User-Agent": "ed-news-fetcher/1.0"}
+    json_headers = {"Accept": "application/json", "User-Agent": _config.crossref_user_agent()}
     raw_xml = None
     root = None
     json_message = None
     # By default we avoid noisy logging for every CrossRef JSON URL; enable
     # detailed JSON lookup logging by setting VERBOSE_CROSSREF_JSON_LOOKUPS = True
     # in the ednews config for debugging purposes.
-    try:
-        if getattr(_config, "VERBOSE_CROSSREF_JSON_LOOKUPS", False):
-            logger.debug("CrossRef JSON lookup for DOI %s -> %s", doi, json_url)
-    except Exception:
-        # If config isn't available for any reason, silently skip the log
-        pass
+    logger.debug("CrossRef JSON lookup for DOI %s -> %s", doi, json_url)
     # Use centralized HTTP helper with configured timeouts/retries
     try:
         connect_to = getattr(_config, "CROSSREF_CONNECT_TIMEOUT", 5)
@@ -279,9 +256,9 @@ def _fetch_crossref_metadata_impl(
             retries=getattr(_config, "CROSSREF_RETRIES", 3),
             backoff=getattr(_config, "CROSSREF_BACKOFF", 0.3),
             status_forcelist=getattr(_config, "CROSSREF_STATUS_FORCELIST", None),
-            requests_module=requests,
         )
-    except Exception:
+    except requests.RequestException as e:
+        logger.debug("CrossRef JSON lookup failed for %s: %s", doi, e)
         json_resp = None
     json_message = json_resp.get("message") if isinstance(json_resp, dict) else None
 
@@ -290,7 +267,7 @@ def _fetch_crossref_metadata_impl(
         url = f"http://dx.crossref.org/{doi}"
         headers = {
             "Accept": "application/vnd.crossref.unixref+xml",
-            "User-Agent": "ed-news-fetcher/1.0",
+            "User-Agent": _config.crossref_user_agent(),
         }
         try:
             logger.info("CrossRef lookup for DOI %s -> %s", doi, url)
@@ -307,17 +284,17 @@ def _fetch_crossref_metadata_impl(
                     status_forcelist=getattr(
                         _config, "CROSSREF_STATUS_FORCELIST", None
                     ),
-                    requests_module=requests,
                 )
-            except Exception:
+            except requests.RequestException as e:
+                logger.debug("CrossRef unixref lookup failed for %s: %s", doi, e)
                 raw_text = None
             if not raw_text:
                 logger.warning("CrossRef lookup failed for %s", doi)
                 return None
             raw_xml = raw_text
             root = ET.fromstring(raw_xml)
-        except Exception:
-            logger.warning("CrossRef lookup failed for %s", doi)
+        except ET.ParseError:
+            logger.warning("CrossRef returned unparseable XML for %s", doi)
             return None
 
     def localname(tag: str) -> str:
@@ -370,8 +347,8 @@ def _fetch_crossref_metadata_impl(
                     authors_list.append(
                         " ".join([p for p in (given.strip(), family.strip()) if p])
                     )
-        except Exception:
-            pass
+        except (AttributeError, TypeError):
+            logger.debug("failed to parse authors from Crossref JSON", exc_info=True)
 
     if root is not None:
         for parent in root.iter():
@@ -485,8 +462,8 @@ def _fetch_crossref_metadata_impl(
                     out["raw"] = json.dumps(json_resp)
                 except Exception:
                     out["raw"] = str(json_resp)
-        except Exception:
-            pass
+        except (TypeError, ValueError):
+            logger.debug("failed to serialize Crossref JSON", exc_info=True)
     if published:
         # Try to normalize the extracted date to an ISO-like full datetime when
         # possible (so callers can parse via fromisoformat). If normalization
@@ -496,42 +473,19 @@ def _fetch_crossref_metadata_impl(
     return out
 
 
-def fetch_crossref_metadata(*args, **kwargs) -> dict | None:
-    """Compatibility wrapper for fetching Crossref metadata.
+def fetch_crossref_metadata(
+    doi: str | None,
+    timeout: int = 10,
+    conn: sqlite3.Connection | None = None,
+    force: bool = False,
+) -> dict | None:
+    """Fetch Crossref metadata for a DOI (see `_fetch_crossref_metadata_impl`).
 
-    Accepts either the legacy positional signature:
-        (doi, timeout=10, conn=None, force=False)
-    or keyword arguments. Normalizes the inputs and delegates to the
-    internal implementation.
+    Pass `conn` to skip the network lookup for DOIs already in the database.
     """
-    # Map positional args to parameters
-    doi = kwargs.get("doi") if "doi" in kwargs else (args[0] if len(args) > 0 else None)
-    timeout = (
-        kwargs.get("timeout")
-        if "timeout" in kwargs
-        else (args[1] if len(args) > 1 else 10)
-    )
-    conn = (
-        kwargs.get("conn") if "conn" in kwargs else (args[2] if len(args) > 2 else None)
-    )
-    force = (
-        kwargs.get("force")
-        if "force" in kwargs
-        else (args[3] if len(args) > 3 else False)
-    )
-
-    # Validate/coerce types for the internal call
     if not doi:
         return None
-    doi_s = str(doi)
-    try:
-        timeout_i = int(timeout) if timeout is not None else 10
-    except Exception:
-        timeout_i = 10
-    force_b = bool(force)
-    return _fetch_crossref_metadata_impl(
-        doi_s, timeout=timeout_i, conn=conn, force=force_b
-    )
+    return _fetch_crossref_metadata_impl(str(doi), timeout=timeout, conn=conn, force=force)
 
 
 def _extract_published_from_json(message: dict) -> str | None:
