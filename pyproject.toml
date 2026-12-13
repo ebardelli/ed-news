@@ -38,7 +38,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 # Explicitly restrict package discovery to the actual Python package(s)
-packages = { find = { include = ["ednews"] } }
+packages = { find = { include = ["ednews", "ednews.*"] } }
+
+[tool.setuptools.package-data]
+ednews = ["templates/*", "static/*", "static/**/*"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"
