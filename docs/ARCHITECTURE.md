@@ -40,7 +40,13 @@ ednews/
 │   └── common.py           # Shared CLI utilities
 ├── feeds.py                # Feed parsing and normalization
 ├── news.py                 # News headline aggregation
-├── build.py                # Static site generation and rendering
+├── build/                  # Static site generation and rendering
+│   ├── __init__.py         # build() orchestrator, paths, templates/static
+│   ├── readers.py          # read_articles, read_news_headlines, firehose
+│   ├── similarity.py       # Similar articles/headlines (sqlite-vec)
+│   ├── rss.py              # render_rss_feeds and RSS item shaping
+│   ├── dates.py            # parse_date, format_short_date
+│   └── parquet.py          # export_db_parquet (DuckDB)
 ├── embeddings.py           # Vector embeddings for similarity
 ├── crossref.py             # Crossref API integration for metadata
 ├── config.py               # Configuration constants and paths

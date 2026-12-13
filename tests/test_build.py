@@ -45,7 +45,7 @@ def test_build_smoke(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build, "TEMPLATES_DIR", templates_dir)
     monkeypatch.setattr(build, "STATIC_DIR", static_dir)
-    monkeypatch.setattr(build, "PLANET_FILE", planet)
+    monkeypatch.setattr(build, "FEEDS_FILE", planet)
     monkeypatch.setattr(build, "DB_FILE", Path(tmp_path / "no_db.sqlite"))
 
     out = tmp_path / "site"
@@ -70,7 +70,7 @@ def test_build_with_json_planet(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build, "TEMPLATES_DIR", templates_dir)
     monkeypatch.setattr(build, "STATIC_DIR", static_dir)
-    monkeypatch.setattr(build, "PLANET_FILE", planet)
+    monkeypatch.setattr(build, "FEEDS_FILE", planet)
     monkeypatch.setattr(build, "DB_FILE", Path(tmp_path / "no_db.sqlite"))
 
     out = tmp_path / "site"
@@ -129,7 +129,7 @@ def test_build_rss_title_not_double_encoded(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build, "TEMPLATES_DIR", templates_dir)
     monkeypatch.setattr(build, "STATIC_DIR", static_dir)
-    monkeypatch.setattr(build, "PLANET_FILE", planet)
+    monkeypatch.setattr(build, "FEEDS_FILE", planet)
     monkeypatch.setattr(build, "DB_FILE", db_path)
     monkeypatch.setattr(
         build,
@@ -180,7 +180,7 @@ def test_build_rss_has_xml_declaration(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build, "TEMPLATES_DIR", templates_dir)
     monkeypatch.setattr(build, "STATIC_DIR", static_dir)
-    monkeypatch.setattr(build, "PLANET_FILE", planet)
+    monkeypatch.setattr(build, "FEEDS_FILE", planet)
     monkeypatch.setattr(build, "DB_FILE", db_path)
     # Don't monkeypatch read_articles/headlines - just use empty lists
     monkeypatch.setattr(build, "read_articles", lambda *args, **kwargs: [])

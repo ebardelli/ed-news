@@ -83,7 +83,7 @@ ed-news/
 │   │   └── ...            # Other command modules
 │   ├── feeds.py           # Feed fetching and normalization
 │   ├── news.py            # News aggregation
-│   ├── build.py           # Site generation
+│   ├── build/             # Site generation (orchestrator, readers, rss, similarity, parquet)
 │   ├── embeddings.py      # Vector embeddings
 │   ├── crossref.py        # Crossref integration
 │   ├── config.py          # Configuration

@@ -418,55 +418,53 @@ def query_similar(conn: sqlite3.Connection, table_name: str,
 
 ## `ednews.build`
 
-Static site generation.
+Static site generation. A package; everything below is importable from `ednews.build`.
 
 ### Main Build Function
 
 ```python
-def build_site(out_dir: str | Path = "build",
-              articles_limit: int = 20,
-              headlines_limit: int = 20,
-              conn: sqlite3.Connection | None = None) -> None:
-    """Build static site from database.
-    
-    Args:
-        out_dir: Output directory for built site.
-        articles_limit: Number of articles to include.
-        headlines_limit: Number of headlines to include.
-        conn: SQLite connection (uses DB_PATH if None).
-    """
+def build(out_dir: Path = Path("build")) -> None:
+    """Render the static site from FEEDS_FILE (research.json) and DB_FILE."""
 ```
 
-### Content Checking
+Module-level paths `DB_FILE`, `FEEDS_FILE`, `TEMPLATES_DIR` and `STATIC_DIR` are read at call time, so they can be repointed (tests do this with `monkeypatch`).
+
+### Readers (`ednews.build.readers`)
 
 ```python
-def item_has_content(item: dict) -> bool:
-    """Check if item has usable content.
-    
-    Args:
-        item: Item dict with title/link/content keys.
-    
-    Returns:
-        True if item has any content.
-    """
+def read_articles(db_path: Path, limit: int = 20, days: int | None = None,
+                  publications: int | None = None) -> list[dict]
+def read_news_headlines(db_path: Path, limit: int | None = None) -> list[dict]
+def read_firehose_by_source(db_path: Path, per_source_limit: int = 5) -> list[dict]
 ```
 
-### RSS Generation
+### Similarity (`ednews.build.similarity`)
 
 ```python
-def generate_rss_feed(items: list[dict], feed_title: str,
-                     feed_link: str, template_name: str) -> str:
-    """Generate RSS feed XML from items.
-    
-    Args:
-        items: List of article/headline dicts.
-        feed_title: Feed title.
-        feed_link: Feed site link.
-        template_name: Jinja2 template filename.
-    
-    Returns:
-        RSS XML as string.
-    """
+def get_similar_articles_by_doi(conn, doi, top_n=5, ...) -> list[dict]
+def attach_similar_articles(conn, articles) -> None   # sets "similar_articles"
+def attach_similar_headlines(conn, headlines) -> None # sets "similar_headlines"
+```
+
+### RSS (`ednews.build.rss`)
+
+```python
+def render_rss_feeds(ctx: dict, out_dir: Path, templates_dir: Path,
+                     rss_articles: list[dict]) -> None
+def item_has_content(item: dict) -> bool   # title, link or content/abstract present
+```
+
+Writes `research.rss`, `headlines.rss` and the combined `index.rss`.
+
+### Other
+
+```python
+def export_db_parquet(out_dir: Path, db_path: Path, tables: list | None = None) -> None
+def parse_date(value) -> datetime | None
+def format_short_date(value) -> str | None
+def load_site_metadata(feeds_path: Path) -> dict
+def render_templates(context: dict, out_dir: Path) -> None
+def copy_static(out_dir: Path) -> None
 ```
 
 ## `ednews.news`

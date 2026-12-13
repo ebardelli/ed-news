@@ -3,7 +3,7 @@ __pycache__/
 .pytest_cache/
 ed_news.egg-info/
 
-build/
+/build/
 
 *.db
 *.db-journal

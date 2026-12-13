@@ -21,7 +21,7 @@ def test_build_filters_empty_items(tmp_path, monkeypatch):
     # Minimal planet
     planet = tmp_path / "research.json"
     planet.write_text('{"title": "X", "feeds": {}}', encoding="utf-8")
-    monkeypatch.setattr(build, "PLANET_FILE", planet)
+    monkeypatch.setattr(build, "FEEDS_FILE", planet)
 
     # Prepare DB file path but we won't create a DB; build should handle missing DB
     monkeypatch.setattr(build, "DB_FILE", Path(tmp_path / "no_db.sqlite"))
