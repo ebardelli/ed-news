@@ -1,6 +1,11 @@
 """Journal works fetcher (Crossref) extracted from maintenance.py."""
 
-import logging, sqlite3, time, requests
+import logging
+import sqlite3
+
+import requests
+
+from ednews import http
 
 logger = logging.getLogger("ednews.manage_db.maintenance.journal")
 
@@ -34,7 +39,6 @@ def fetch_latest_journal_works(
         default_retries = 3
         backoff = 0.3
         status_forcelist = [429, 500, 502, 503, 504]
-    attempts = max(1, int(default_retries) + 1)
     inserted = 0
     skipped = 0
     logger.info(
@@ -80,61 +84,16 @@ def fetch_latest_journal_works(
                 }
                 if _cfg.CROSSREF_MAILTO:
                     params["mailto"] = _cfg.CROSSREF_MAILTO
-                resp = None
-                last_exc = None
-                for attempt in range(1, attempts + 1):
-                    try:
-                        resp = session.get(
-                            base_url,
-                            params=params,
-                            headers=headers,
-                            timeout=used_timeout,
-                        )
-                        if resp.status_code in status_forcelist:
-                            last_exc = requests.HTTPError(f"status={resp.status_code}")
-                            raise last_exc
-                        resp.raise_for_status()
-                        break
-                    except (
-                        requests.exceptions.ReadTimeout,
-                        requests.exceptions.ConnectionError,
-                    ) as e:
-                        last_exc = e
-                        logger.warning(
-                            "Request attempt %d/%d failed for ISSN=%s: %s",
-                            attempt,
-                            attempts,
-                            issn,
-                            e,
-                        )
-                    except requests.HTTPError as e:
-                        last_exc = e
-                        code = (
-                            getattr(e.response, "status_code", None)
-                            if hasattr(e, "response")
-                            else None
-                        )
-                        if code in status_forcelist:
-                            logger.warning(
-                                "HTTP %s on attempt %d/%d for ISSN=%s: will retry",
-                                code,
-                                attempt,
-                                attempts,
-                                issn,
-                            )
-                        else:
-                            raise
-                    if attempt < attempts:
-                        sleep_for = backoff * (2 ** (attempt - 1))
-                        sleep_for = sleep_for + (0.1 * backoff)
-                        time.sleep(sleep_for)
-                if resp is None:
-                    raise (
-                        last_exc
-                        if last_exc is not None
-                        else Exception("Failed to retrieve Crossref data")
-                    )
-                data = resp.json()
+                data = http.get_json(
+                    base_url,
+                    params=params,
+                    headers=headers,
+                    timeout=used_timeout,
+                    retries=default_retries,
+                    backoff=backoff,
+                    status_forcelist=status_forcelist,
+                    session=session,
+                ) or {}
                 page_items = data.get("message", {}).get("items", []) or []
                 collected_items.extend(page_items)
                 remaining = per_journal - len(collected_items)

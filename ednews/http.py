@@ -1,9 +1,13 @@
 """HTTP helpers with retry/backoff/jitter and simple metrics for ed-news.
 
-This module centralizes logic for performing HTTP GET requests with
-configurable timeouts, retries, and exponential backoff. It exposes
-convenience helpers for JSON and text responses and records simple
-metrics counters that can be logged by callers.
+Two ways to get retries, never both on the same request:
+
+- ``make_session()`` returns a ``requests.Session`` whose adapter retries
+  transient failures (urllib3 ``Retry``). Feed fetching and processors use
+  this session via ``session.get``.
+- ``request_with_retries`` / ``get_json`` / ``get_text`` retry in Python with
+  exponential backoff and jitter. Pass ``session=`` a plain
+  ``requests.Session`` (not one from ``make_session``) to reuse connections.
 """
 
 from __future__ import annotations
@@ -15,6 +19,8 @@ from collections.abc import Iterable
 from typing import Any
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 logger = logging.getLogger("ednews.http")
 
@@ -32,6 +38,37 @@ class RetryableStatusError(requests.HTTPError):
     """Raised for responses whose status code is in the retry forcelist."""
 
 
+def make_session(
+    retries: int = 2,
+    backoff: float = 0.5,
+    status_forcelist: Iterable[int] | None = None,
+) -> requests.Session:
+    """Return a ``requests.Session`` that retries transient GET/HEAD failures.
+
+    Connection errors, read errors and statuses in ``status_forcelist``
+    (429/5xx by default) are retried up to ``retries`` times with exponential
+    backoff. After the last attempt the final response is returned as-is, so
+    callers still use ``raise_for_status()``.
+    """
+    retry = Retry(
+        total=retries,
+        connect=retries,
+        read=retries,
+        status=retries,
+        backoff_factor=backoff,
+        status_forcelist=tuple(
+            DEFAULT_STATUS_FORCELIST if status_forcelist is None else status_forcelist
+        ),
+        allowed_methods=frozenset({"GET", "HEAD"}),
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session = requests.Session()
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+
+
 def request_with_retries(
     method: str,
     url: str,
@@ -41,6 +78,7 @@ def request_with_retries(
     retries: int = 3,
     backoff: float = 0.3,
     status_forcelist: Iterable[int] | None = None,
+    session: requests.Session | None = None,
 ) -> requests.Response:
     """Perform an HTTP request with retry/backoff/jitter.
 
@@ -58,6 +96,7 @@ def request_with_retries(
         retries: number of retry attempts (total attempts = retries + 1).
         backoff: base factor for exponential backoff.
         status_forcelist: status codes considered retryable.
+        session: optional plain ``requests.Session`` for connection reuse.
 
     Returns:
         requests.Response on success.
@@ -73,9 +112,13 @@ def request_with_retries(
     for attempt in range(1, attempts + 1):
         metrics["requests_total"] += 1
         try:
-            resp = requests.request(
-                method, url, params=params, headers=headers, timeout=timeout
-            )
+            client = session if session is not None else requests
+            if method.upper() == "GET":
+                resp = client.get(url, params=params, headers=headers, timeout=timeout)
+            else:
+                resp = client.request(
+                    method, url, params=params, headers=headers, timeout=timeout
+                )
             if resp.status_code in retry_statuses:
                 raise RetryableStatusError(f"status={resp.status_code}", response=resp)
             # Non-retryable 4xx/5xx propagate immediately (not caught below).
@@ -114,6 +157,7 @@ def get_json(
     retries: int = 3,
     backoff: float = 0.3,
     status_forcelist: Iterable[int] | None = None,
+    session: requests.Session | None = None,
 ) -> Any:
     """GET ``url`` and decode the JSON body.
 
@@ -128,6 +172,7 @@ def get_json(
         retries=retries,
         backoff=backoff,
         status_forcelist=status_forcelist,
+        session=session,
     )
     try:
         return resp.json()
@@ -144,6 +189,7 @@ def get_text(
     retries: int = 3,
     backoff: float = 0.3,
     status_forcelist: Iterable[int] | None = None,
+    session: requests.Session | None = None,
 ) -> str:
     """GET ``url`` and return the decoded text body. Errors propagate."""
     resp = request_with_retries(
@@ -155,5 +201,6 @@ def get_text(
         retries=retries,
         backoff=backoff,
         status_forcelist=status_forcelist,
+        session=session,
     )
     return resp.text

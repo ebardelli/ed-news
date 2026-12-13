@@ -29,10 +29,6 @@ from .edpolicyinca import (
     edpolicyinca_commentaries_processor,
     edpolicyinca_commentaries_preprocessor,
     edpolicyinca_commentaries_postprocessor_db,
-    # legacy aliases
-    edpolicyinca_processor,
-    edpolicyinca_preprocessor,
-    edpolicyinca_postprocessor_db,
 )
 from typing import Any, Callable
 
@@ -145,9 +141,6 @@ __all__ = [
     "edpolicyinca_commentaries_processor",
     "edpolicyinca_commentaries_preprocessor",
     "edpolicyinca_commentaries_postprocessor_db",
-    "edpolicyinca_processor",
-    "edpolicyinca_preprocessor",
-    "edpolicyinca_postprocessor_db",
     # migration aliases
     "sciencedirect_preprocessor",
     "edworkingpapers_preprocessor",

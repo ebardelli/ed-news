@@ -443,7 +443,7 @@ uv run ednews build --out-dir test-build
 
 ## Migration from Old Formats
 
-If migrating from `planet.ini` or other formats:
+`planet.ini` is no longer read. Feeds must be defined in `research.json`:
 
 1. Convert feeds to JSON format
 2. Add `processor` field to each feed

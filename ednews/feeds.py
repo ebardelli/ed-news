@@ -1,6 +1,6 @@
 """Feed parsing and normalization utilities.
 
-This module loads feed sources from planet files, fetches and parses feeds,
+This module loads feed sources from research.json, fetches and parses feeds,
 and provides helpers to extract DOIs, authors, and abstracts from feed
 entries. It also contains logic to persist entries into the project's DB.
 """
@@ -55,32 +55,32 @@ def entry_has_content(entry: dict) -> bool:
 
 
 def load_feeds() -> List[tuple]:
-    """Load feeds from `planet.json` or fallback to `planet.ini`.
+    """Load feeds from `research.json` (``config.RESEARCH_JSON``).
 
-    Returns a list of tuples describing each feed: (key, title, url, publication_id, issn).
+    Returns a list of tuples: (key, title, url, publication_id, issn, processor).
+    Feeds without a ``feed`` URL are skipped.
     """
-    # Use the project's JSON file `research.json`.
     p = config.RESEARCH_JSON
     if not p.exists():
-        logger.debug("planet file not found: %s", p)
+        logger.debug("feeds file not found: %s", p)
         return []
-    # prefer JSON planets; original project used planet.json
-    if p.suffix == ".json":
-        with p.open("r", encoding="utf-8") as f:
-            data = json.load(f)
-        feeds = data.get("feeds", {})
-        results = []
-        for key, info in feeds.items():
-            url = info.get("feed")
-            if url:
-                pub_id = info.get("publication_id")
-                issn = info.get("issn")
-                processor = info.get("processor") if isinstance(info, dict) else None
-                # Return a tuple: (key, title, url, publication_id, issn, processor)
-                results.append((key, info.get("title"), url, pub_id, issn, processor))
-        return results
-    # fallback: caller can import ednews.build.read_planet for ini
-    return []
+    with p.open("r", encoding="utf-8") as f:
+        data = json.load(f)
+    results = []
+    for key, info in (data.get("feeds") or {}).items():
+        url = info.get("feed")
+        if url:
+            results.append(
+                (
+                    key,
+                    info.get("title"),
+                    url,
+                    info.get("publication_id"),
+                    info.get("issn"),
+                    info.get("processor"),
+                )
+            )
+    return results
 
 
 def fetch_feed(

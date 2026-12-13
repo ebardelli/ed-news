@@ -226,7 +226,7 @@ uv run pytest -x
 
 `tests/conftest.py` has an autouse fixture that points `config.DB_PATH` and `build.DB_FILE` at a per-test temp path, so tests never read or write your real `ednews.db`. Tests that need data create their own DB.
 
-Mock HTTP with [`responses`](https://github.com/getsentry/responses) rather than monkeypatching `requests`; `ednews.http` calls `requests.request` directly:
+Mock HTTP with [`responses`](https://github.com/getsentry/responses) rather than monkeypatching `requests`; it intercepts at the transport adapter, so it mocks both `ednews.http` helpers and `make_session()` sessions. (It sits above urllib3, so a `make_session()` session's adapter-level retries don't run under `responses`.)
 
 ```python
 import responses

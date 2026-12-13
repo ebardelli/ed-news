@@ -23,6 +23,8 @@ USER_AGENT: str                     # HTTP User-Agent header
 CROSSREF_MAILTO: str | None         # From $CROSSREF_MAILTO; contact for Crossref's polite pool
 crossref_user_agent() -> str        # USER_AGENT plus site link and mailto (Crossref requests)
 DEFAULT_MODEL: str                  # Default embedding model
+HTTP_RETRIES: int                   # Retries for the shared feed-fetching session
+HTTP_BACKOFF: float                 # Backoff factor for the feed-fetching session
 CROSSREF_TIMEOUT: int               # Crossref API timeout (seconds)
 CROSSREF_CONNECT_TIMEOUT: int       # Crossref connect timeout (seconds)
 CROSSREF_RETRIES: int               # Number of retries for Crossref
@@ -675,13 +677,18 @@ The CLI (`ednews.cli`) is a thin wrapper around the Python API.
 
 ## `ednews.http`
 
-Retrying HTTP helpers used for Crossref.
+All outbound HTTP goes through one of two retry mechanisms (never both on the same request):
 
 ```python
+def make_session(retries=2, backoff=0.5, status_forcelist=None) -> requests.Session
 def request_with_retries(method, url, params=None, headers=None, timeout=(5, 30),
-                         retries=3, backoff=0.3, status_forcelist=None) -> requests.Response
+                         retries=3, backoff=0.3, status_forcelist=None,
+                         session=None) -> requests.Response
 def get_json(url, ...) -> Any        # None if the body is not valid JSON
 def get_text(url, ...) -> str
 ```
 
-Only transient failures are retried, with exponential backoff and jitter: connection errors, timeouts, and statuses in `status_forcelist` (default 429/500/502/503/504). Other HTTP errors such as 404 raise `requests.HTTPError` immediately. Counters are kept in `ednews.http.metrics`.
+- `make_session()` mounts a urllib3 `Retry` adapter for GET/HEAD. `cli.common.get_session()` and `news.fetch_all()` use it (with `config.HTTP_RETRIES` / `HTTP_BACKOFF`), so every processor's `session.get(...)` retries transient failures. After the last attempt the final response is returned; callers still call `raise_for_status()`.
+- `request_with_retries` / `get_json` / `get_text` retry in Python with exponential backoff and jitter. Crossref lookups and `fetch_latest_journal_works` use them. Pass `session=` a plain `requests.Session` for connection reuse, not one from `make_session()`.
+
+Only transient failures are retried: connection errors, timeouts, and statuses in `status_forcelist` (default 429/500/502/503/504). Other HTTP errors such as 404 raise `requests.HTTPError` immediately. Counters are kept in `ednews.http.metrics`.

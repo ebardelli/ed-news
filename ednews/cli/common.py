@@ -12,7 +12,7 @@ import requests
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
-from ednews import config
+from ednews import config, http
 
 logger = logging.getLogger("ednews.cli.common")
 
@@ -27,8 +27,8 @@ def get_conn() -> sqlite3.Connection:
 
 
 def get_session() -> requests.Session:
-    """Create and return a new requests.Session for HTTP requests."""
-    return requests.Session()
+    """Return a requests.Session that retries transient failures (see ednews.http)."""
+    return http.make_session(retries=config.HTTP_RETRIES, backoff=config.HTTP_BACKOFF)
 
 
 def normalize_cli_date(s: Optional[str]) -> Optional[str]:

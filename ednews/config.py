@@ -1,6 +1,6 @@
 """Configuration constants and project paths for ed-news.
 
-Defines root paths for planet files, the default SQLite DB path, user-agent
+Defines root paths for feed config files, the default SQLite DB path, user-agent
 string for HTTP requests, and the default embedding model name.
 """
 
@@ -29,6 +29,11 @@ def crossref_user_agent() -> str:
         contact = f"{contact}; mailto:{CROSSREF_MAILTO}"
     return f"{USER_AGENT} ({contact})"
 
+
+# Retries for the shared feed-fetching session (http.make_session): connection
+# errors, read errors and 429/5xx responses are retried with exponential backoff.
+HTTP_RETRIES = 2
+HTTP_BACKOFF = 0.5
 
 # Crossref / HTTP fetch settings
 # Read timeout (seconds) for Crossref API responses. Can be overridden by passing

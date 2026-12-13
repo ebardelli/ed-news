@@ -5,38 +5,6 @@ import pytest
 from ednews import build
 
 
-def test_read_planet_parses_sections(tmp_path):
-    p = tmp_path / "planet.ini"
-    p.write_text(
-        """
-[feed1]
-title = Feed One
-link = http://example.com
-feed = http://example.com/feed
-
-[feed2]
-title = Feed Two
-link = http://example.org
-feed = http://example.org/feed
-""",
-        encoding="utf-8",
-    )
-
-    result = build.read_planet(p)
-    assert result["title"] == "Latest Research Articles in Education"
-    assert isinstance(result["feeds"], list)
-    ids = {f["id"] for f in result["feeds"]}
-    assert "feed1" in ids and "feed2" in ids
-
-
-def test_read_planet_missing(tmp_path):
-    p = tmp_path / "planet.ini"
-    p.write_text("title = Example")
-    res = build.read_planet(p)
-    assert isinstance(res, dict)
-    assert "title" in res
-
-
 def test_render_templates_writes_output(tmp_path, monkeypatch):
     templates_dir = tmp_path / "templates"
     templates_dir.mkdir()
@@ -64,8 +32,8 @@ def test_copy_static_copies_directory(tmp_path, monkeypatch):
 
 
 def test_build_smoke(tmp_path, monkeypatch):
-    planet = tmp_path / "planet.ini"
-    planet.write_text("[feed1]\ntitle = F\n", encoding="utf-8")
+    planet = tmp_path / "research.json"
+    planet.write_text('{"feeds": {"feed1": {"title": "F"}}}', encoding="utf-8")
 
     templates_dir = tmp_path / "templates"
     templates_dir.mkdir()

@@ -3,6 +3,7 @@ import logging
 from typing import Dict, List, Any, cast
 from bs4 import BeautifulSoup
 from ednews import feeds as feeds_mod
+from ednews import http
 
 logger = logging.getLogger("ednews.processors.edworkingpapers")
 
@@ -209,11 +210,7 @@ def edworkingpapers_postprocessor_db(
                     resp.raise_for_status()
                     html = resp.text
                 else:
-                    import requests
-
-                    resp = requests.get(page_url, timeout=20)
-                    resp.raise_for_status()
-                    html = resp.text
+                    html = http.get_text(page_url, timeout=20)
             except Exception:
                 # If the page can't be fetched, skip this entry
                 continue

@@ -309,7 +309,3 @@ def edpolicyinca_commentaries_postprocessor_db(
 # ---------------------------------------------------------------------------
 # Legacy aliases (kept for any existing references)
 # ---------------------------------------------------------------------------
-
-edpolicyinca_processor = edpolicyinca_publications_processor
-edpolicyinca_preprocessor = edpolicyinca_publications_preprocessor
-edpolicyinca_postprocessor_db = edpolicyinca_publications_postprocessor_db

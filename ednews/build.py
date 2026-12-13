@@ -21,7 +21,6 @@ import os
 import re
 import shutil
 import sqlite3
-from configparser import ConfigParser
 from contextlib import closing
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -360,39 +359,11 @@ def _log_headline_stats(conn: sqlite3.Connection, headlines: list[dict]) -> None
 # ---------------------------------------------------------------------------
 
 
-def read_planet(planet_path: Path):
-    """Read a planet.ini-style file and return site metadata and feeds.
-
-    The file is wrapped with a ``[global]`` section so that
-    :class:`configparser.ConfigParser` can parse top-level key/value pairs.
-
-    Returns:
-        dict: ``{"title": str, "feeds": [{"id", "title", "link", "feed"}, ...]}``
-    """
-    raw = planet_path.read_text(encoding="utf-8")
-    cfg = ConfigParser()
-    cfg.read_string("[global]\n" + raw)
-    site_title = cfg.get("global", "title", fallback=DEFAULT_SITE_TITLE)
-    feeds = [
-        {
-            "id": section,
-            "title": cfg.get(section, "title", fallback=section),
-            "link": cfg.get(section, "link", fallback=""),
-            "feed": cfg.get(section, "feed", fallback=""),
-        }
-        for section in cfg.sections()
-        if section != "global"
-    ]
-    return {"title": site_title, "feeds": feeds}
-
-
-def load_site_metadata(planet_path: Path) -> dict[str, Any]:
-    """Site title and feed list from research.json (or a legacy planet.ini)."""
-    if not planet_path.exists():
+def load_site_metadata(feeds_path: Path) -> dict[str, Any]:
+    """Site title and feed list from research.json."""
+    if not feeds_path.exists():
         return {"title": DEFAULT_SITE_TITLE, "feeds": []}
-    if planet_path.suffix != ".json":
-        return read_planet(planet_path)
-    data = json.loads(planet_path.read_text(encoding="utf-8"))
+    data = json.loads(feeds_path.read_text(encoding="utf-8"))
     feeds = [
         {
             "id": key,

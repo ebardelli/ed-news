@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Dict, List, Any
 
 import feedparser
-import requests
+
+from ednews import config, http
 
 CONFIG_PATH = Path("news.json")
 
@@ -125,7 +126,9 @@ def fetch_all(
     """
     cfg = load_config(cfg_path)
     sites = cfg.get("feeds", {})
-    s = session or requests.Session()
+    s = session or http.make_session(
+        retries=config.HTTP_RETRIES, backoff=config.HTTP_BACKOFF
+    )
     results: Dict[str, List[Dict]] = {}
     # Lazy import DB saving helpers to avoid circular imports at module import time
     save_fn = None

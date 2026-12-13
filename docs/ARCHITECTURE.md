@@ -232,7 +232,7 @@ Failure policy: optional pieces (embeddings/sqlite-vec, missing tables in a fres
 - **Batch Processing**: Embeddings are generated in configurable batches (default: 64)
 - **Caching**: Crossref DOI lookups are cached via `@lru_cache`
 - **Connection Pooling**: HTTP requests use `requests.Session()` for connection reuse
-- **Retry Logic**: Crossref requests have configurable retry/backoff parameters
+- **Retry Logic**: All HTTP retries transient failures (connection errors, timeouts, 429/5xx). Feed fetching uses a shared `http.make_session()` session (`HTTP_RETRIES`/`HTTP_BACKOFF`); Crossref uses `http.get_json` with the `CROSSREF_*` settings
 
 ## Security
 
