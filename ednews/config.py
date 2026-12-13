@@ -16,6 +16,16 @@ DB_PATH = ROOT / "ednews.db"
 USER_AGENT = "ed-news-fetcher/1.0"
 DEFAULT_MODEL = "nomic-embed-text-v1.5"
 
+# "Similar items" suggestions (ednews.build.similarity)
+SIMILAR_TOP_N = 5
+# Cosine distance above which a neighbour is not shown. On the current corpus
+# the closest match sits around 0.19 and the 5th around 0.22-0.25.
+SIMILAR_MAX_DISTANCE = 0.25
+# Articles without an abstract are embedded from the title alone; titles with
+# fewer words than this ("Editorial", "Book review") match each other on noise,
+# so they are neither suggested nor given suggestions.
+SIMILAR_MIN_TITLE_WORDS = 4
+
 # Crossref "polite pool": requests whose User-Agent includes a mailto get more
 # reliable service. Set CROSSREF_MAILTO in the environment (e.g. a GitHub
 # Actions secret) rather than committing an address.
@@ -48,6 +58,23 @@ CROSSREF_RETRIES = 3
 CROSSREF_BACKOFF = 0.3
 # Status codes that should trigger a retry
 CROSSREF_STATUS_FORCELIST = [429, 500, 502, 503, 504]
+# Keys dropped from the Crossref JSON ``message`` before it is stored in
+# ``articles.crossref_raw``. Nothing reads them, and ``reference`` alone
+# (each paper's bibliography) was ~80% of the stored bytes.
+CROSSREF_DROP_KEYS = (
+    "reference",
+    "assertion",
+    "link",
+    "license",
+    "funder",
+    "indexed",
+    "relation",
+)
+
+# ``manage-db run-all`` deletes maintenance_runs rows older than this, but
+# always keeps the newest MAINTENANCE_RUNS_KEEP_MIN rows.
+MAINTENANCE_RUNS_KEEP_DAYS = 90
+MAINTENANCE_RUNS_KEEP_MIN = 50
 
 # Default number of articles to include on the site build. When more than this
 # number of articles share the same DATE(published) as the Nth article, all

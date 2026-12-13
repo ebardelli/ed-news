@@ -22,8 +22,8 @@ def in_memory_db(monkeypatch):
     finally:
         conn.close()
 
-def test_embeddings_create_database_in_memory(in_memory_db):
-    """Ensure create_database runs without error in-memory (vec extension may be absent)."""
+def test_embeddings_create_articles_vec_in_memory(in_memory_db):
+    """Ensure create_articles_vec runs without error in-memory (vec extension may be absent)."""
     conn = in_memory_db
 
     # create articles table expected by embeddings
@@ -31,8 +31,8 @@ def test_embeddings_create_database_in_memory(in_memory_db):
     conn.execute('INSERT INTO articles (title, abstract) VALUES (?, ?)', ('t', 'a'))
     conn.commit()
 
-    # Run create_database to ensure virtual table creation (will attempt to call sqlite_vec.load but patched)
-    embeddings.create_database(conn)
+    # Run create_articles_vec to ensure virtual table creation (will attempt to call sqlite_vec.load but patched)
+    embeddings.create_articles_vec(conn)
     # Ensure that executing SELECT name FROM sqlite_master doesn't crash (table may not exist if vec extension absent)
     cur = conn.cursor()
     cur.execute('SELECT name FROM sqlite_master WHERE name = "articles_vec"')

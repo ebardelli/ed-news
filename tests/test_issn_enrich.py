@@ -54,15 +54,15 @@ def test_fetch_latest_journal_works_enriches_with_crossref(monkeypatch, tmp_path
 
     # Verify the article row has Crossref data populated
     cur = conn.cursor()
-    cur.execute("SELECT doi, authors, abstract, crossref_xml, published FROM articles WHERE doi = ?", ("10.1000/testdoi",))
+    cur.execute("SELECT doi, authors, abstract, crossref_raw, published FROM articles WHERE doi = ?", ("10.1000/testdoi",))
     row = cur.fetchone()
     assert row is not None
-    doi, authors, abstract, crossref_xml, published = row
+    doi, authors, abstract, crossref_raw, published = row
     assert doi == "10.1000/testdoi"
     # Authors and abstract should reflect Crossref enrichment
     assert authors is not None and "Alice" in authors
     assert abstract is not None and "Enriched abstract" in abstract
-    assert crossref_xml is not None and "<xml>" in crossref_xml
+    assert crossref_raw is not None and "<xml>" in crossref_raw
     assert published is not None and published.startswith("2025")
 
     conn.close()

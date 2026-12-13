@@ -20,11 +20,11 @@ def setup_db(conn):
     )
     # Insert articles: one for pub-b (should NOT be cleared), one for pub-a (should be cleared)
     cur.execute(
-        "INSERT INTO articles (doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO articles (doi, title, authors, abstract, crossref_raw, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ("10.0/other", "Shared", "A", "abs", None, "f2", "pub-b", None, now, now),
     )
     cur.execute(
-        "INSERT INTO articles (doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO articles (doi, title, authors, abstract, crossref_raw, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ("10.0/shared", "Shared2", "B", "abs2", None, "f1", "pub-a", None, now, now),
     )
     conn.commit()

@@ -70,6 +70,7 @@ ednews/
 │   ├── maintenance_rematch.py
 │   ├── maintenance_remove.py
 │   ├── maintenance_sync.py
+│   ├── maintenance_compact.py  # slim Crossref JSON, trim maintenance_runs
 │   └── maintenance_vacuum.py
 └── processors/             # Feed/site-specific processors
     ├── rss.py              # Canonical RSS preprocessor
@@ -196,7 +197,9 @@ Vector embeddings enable semantic similarity search:
 - Uses `nomic-embed-text-v1.5` model via the nomic SDK
 - Stored in `sqlite-vec` virtual tables
 - Generated on-demand via `embed` CLI command
-- Powers "similar headlines" feature in the UI
+- Powers the "Related research" / "Related headlines" lists: vec0 KNN lookup, then a cosine cutoff (`SIMILAR_MAX_DISTANCE`), skipping short title-only articles and collapsing repeated titles (`ednews/build/similarity.py`)
+- Orphaned vectors (source row deleted) are removed by `manage-db prune-embeddings`, which `run-all` includes
+- vec0 never frees partly used chunks, so `manage-db compact` (also in `run-all`) rebuilds a vec table when it holds more chunks than its rows need
 
 ### Static Site Generation
 
@@ -206,7 +209,7 @@ The build process:
 3. Attaches similar-item suggestions from sqlite-vec embeddings over a single connection (`attach_similar_articles`, `attach_similar_headlines`)
 4. Renders Jinja2 templates
 5. Generates the RSS feeds (`render_rss_feeds`: combined, research-only, headlines-only), filtering empty/placeholder items
-6. Copies static assets (CSS, JS) and exports tables to Parquet (`export_db_parquet`)
+6. Copies static assets (CSS, JS) and exports tables to ZSTD-compressed Parquet (`export_db_parquet`; `articles.crossref_raw` is excluded via `EXCLUDE_COLUMNS`)
 
 Date strings in all their upstream formats are parsed by one helper, `build.parse_date`.
 
@@ -260,10 +263,10 @@ The project uses pytest with:
 
 The site is served at `ed-news.ebardelli.com` by the `ed-news` Cloudflare Worker (`wrangler.jsonc`):
 
-- `build/` is uploaded as Workers static assets, except `build/db/` (excluded via a generated `build/.assetsignore`).
-- The parquet exports in `build/db/` go to the `ed-news-db` R2 bucket instead, because `articles.parquet` is over the 25 MiB per-asset limit. `assets.run_worker_first: ["/db/*"]` routes those paths to `worker/index.js`, which streams them from R2 (binding `DB_EXPORTS`) with Range, conditional-request and CORS support. URLs are unchanged (`/db/articles.parquet`, ...).
-- `scripts/deploy.sh` (`just deploy`) runs the R2 upload and `wrangler deploy`. The `update ed-news website` workflow runs it after each build with the `CLOUDFLARE_TOKEN` secret, a Cloudflare API token with Account › Workers Scripts › Edit, Account › Workers R2 Storage › Edit, and Zone › Workers Routes › Edit on `ebardelli.com`.
-- The SQLite working DB (`ednews.db`) is cached between CI runs in the same R2 bucket at `cache/ednews.db` (not public: the Worker only serves `db/*` keys). Both workflows restore and save it with `scripts/db-cache.sh get|put` (`just get-db` / `just put-db`).
+- `build/` is uploaded as Workers static assets, including the parquet exports in `build/db/`. There is no Worker script. `scripts/deploy.sh` writes `build/_headers`, which gives `/db/*` CORS (`Access-Control-Allow-Origin: *`), a one-hour `Cache-Control` and the parquet content type. The URLs are `/db/articles.parquet`, ...
+- Every asset must be under the 25 MiB per-asset limit, and `deploy.sh` fails before deploying if one isn't. `articles.parquet` used to be about 27 MB and was served from R2 through a Worker. Since `crossref_raw` was dropped from the export, it is about 1 MB.
+- `scripts/deploy.sh` (`just deploy`) runs `wrangler deploy`. The `update ed-news website` workflow runs it after each build with the `CLOUDFLARE_TOKEN` secret, a Cloudflare API token with Account › Workers Scripts › Edit, Account › Workers R2 Storage › Edit (for the DB cache below), and Zone › Workers Routes › Edit on `ebardelli.com`.
+- The SQLite working DB (`ednews.db`) is cached between CI runs in the `ed-news-db` R2 bucket at `cache/ednews.db` (not public: the bucket isn't bound to the Worker). Both workflows restore and save it with `scripts/db-cache.sh get|put` (`just get-db` / `just put-db`).
 - Because both workflows read-modify-write that cached DB, they share the `ednews-db` concurrency group so runs are serialized and can't overwrite each other's changes.
 - Pushes to `main` only trigger the update workflow when code, feed config, dependencies or deploy files change (`paths:` filter); the scheduled runs are unaffected.
 - CI installs with `uv sync --no-dev`. The optional `CROSSREF_MAILTO` secret is passed to the fetch and maintenance steps so Crossref requests include a contact address (Crossref "polite pool").

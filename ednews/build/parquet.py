@@ -9,6 +9,10 @@ import duckdb
 
 logger = logging.getLogger("ednews.build")
 
+# Columns left out of the public export. ``crossref_raw`` is the stored
+# Crossref response: bulky, and nothing downstream needs it.
+EXCLUDE_COLUMNS: dict[str, tuple[str, ...]] = {"articles": ("crossref_raw",)}
+
 
 def _sql_str(value: str) -> str:
     """Quote a string literal for DuckDB SQL."""
@@ -44,10 +48,18 @@ def export_db_parquet(out_dir: Path, db_path: Path, tables: list | None = None):
 
         for table in tables:
             dest = db_out / f"{table}.parquet"
+            scan = f"sqlite_scan({_sql_str(str(db_path))}, {_sql_str(table)})"
             try:
+                cols = {
+                    r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {scan}").fetchall()
+                }
+                excluded = [c for c in EXCLUDE_COLUMNS.get(table, ()) if c in cols]
+                select = "*"
+                if excluded:
+                    select += " EXCLUDE (" + ", ".join(f'"{c}"' for c in excluded) + ")"
                 con.execute(
-                    f"COPY (SELECT * FROM sqlite_scan({_sql_str(str(db_path))}, {_sql_str(table)})) "
-                    f"TO {_sql_str(str(dest))} (FORMAT PARQUET)"
+                    f"COPY (SELECT {select} FROM {scan}) "
+                    f"TO {_sql_str(str(dest))} (FORMAT PARQUET, COMPRESSION ZSTD)"
                 )
                 logger.info("exported table %s -> %s", table, dest)
             except duckdb.Error as e:

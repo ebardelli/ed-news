@@ -13,7 +13,6 @@ on:
       - 'news.json'
       - 'pyproject.toml'
       - 'uv.lock'
-      - 'worker/**'
       - 'wrangler.jsonc'
       - 'scripts/deploy.sh'
       - 'scripts/db-cache.sh'

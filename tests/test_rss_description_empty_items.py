@@ -41,8 +41,7 @@ def test_rss_description_empty_items(monkeypatch, tmp_path):
         # Patch the specific helpers used by build() if present
         import ednews.embeddings as _emb
 
-        monkeypatch.setattr(_emb, "find_similar_headlines_by_rowid", lambda conn, nid, top_n=5: [])
-        monkeypatch.setattr(_emb, "create_headlines_vec", lambda conn: None)
+        monkeypatch.setattr(_emb, "knn", lambda conn, table, rowid, k: [])
     except Exception:
         # If embeddings module isn't importable in the test env, ignore
         pass

@@ -32,7 +32,7 @@ def setup_db(conn):
 
     # Insert an article row with the correct DOI
     cur.execute(
-        "INSERT INTO articles (doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO articles (doi, title, authors, abstract, crossref_raw, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             "10.1162/edfp_a_00442",
             "The Insurance Value of Financial Aid",
@@ -49,7 +49,7 @@ def setup_db(conn):
 
     # Insert a stale/wrong article row for the same feed (the DOI should be cleared)
     cur.execute(
-        "INSERT INTO articles (doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO articles (doi, title, authors, abstract, crossref_raw, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             "10.3386/w28669",
             "The Insurance Value of Financial Aid",

@@ -32,7 +32,7 @@ logger = logging.getLogger("scripts.fix_journal")
 def find_articles_for_feed(conn: sqlite3.Connection, feed_id: str) -> List[sqlite3.Row]:
     cur = conn.cursor()
     cur.execute(
-        "SELECT id, doi, title, abstract, authors, crossref_xml, published FROM articles WHERE feed_id = ?",
+        "SELECT id, doi, title, abstract, authors, crossref_raw, published FROM articles WHERE feed_id = ?",
         (feed_id,),
     )
     rows = cur.fetchall()
@@ -82,7 +82,7 @@ def augment_article_from_crossref(conn: sqlite3.Connection, doi: str, dry_run: b
         if abstract:
             cur.execute("UPDATE articles SET abstract = COALESCE(?, abstract) WHERE doi = ?", (abstract, doi))
         if raw:
-            cur.execute("UPDATE articles SET crossref_xml = ? WHERE doi = ?", (raw, doi))
+            eddb.update_article_crossref(conn, doi, raw=raw)
         if published:
             cur.execute("UPDATE articles SET published = COALESCE(?, published) WHERE doi = ?", (published, doi))
         conn.commit()
@@ -145,7 +145,7 @@ def main(argv=None):
         try:
             if args.recompute_all:
                 logger.info("Recomputing embeddings for all articles")
-                embeddings.generate_and_insert_embeddings_local(conn)
+                embeddings.generate_and_insert_article_embeddings(conn, force=True)
             else:
                 logger.info("Generating embeddings for updated ids (will skip existing ones)")
                 if updated_ids:

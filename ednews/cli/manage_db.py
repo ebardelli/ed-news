@@ -160,6 +160,86 @@ def cmd_manage_db_fix_encoding(args):
         conn.close()
 
 
+def _prune_embeddings(conn, dry_run: bool) -> None:
+    try:
+        from ednews import embeddings
+    except ImportError as e:
+        print(f"prune-embeddings: skipped ({e})")
+        return
+    counts = embeddings.prune_orphan_embeddings(conn, dry_run=dry_run)
+    verb = "would delete" if dry_run else "deleted"
+    summary = ", ".join(f"{n} from {t}" for t, n in counts.items()) or "no vec tables"
+    print(f"prune-embeddings: {verb} {summary}")
+
+
+def cmd_manage_db_prune_embeddings(args):
+    """Delete article/headline embeddings whose source row no longer exists."""
+    conn = get_conn()
+    try:
+        _prune_embeddings(conn, getattr(args, "dry_run", False))
+    finally:
+        conn.close()
+
+
+def _compact(conn, dry_run: bool) -> dict:
+    """Slim Crossref JSON, compact vec tables and trim maintenance_runs.
+
+    Does not VACUUM; callers do that afterwards so the space is returned.
+    """
+    from ..db import manage_db
+
+    details: dict = {}
+    slim = manage_db.slim_crossref_raw_rows(conn, dry_run=dry_run)
+    details["crossref_raw"] = slim
+    verb = "would slim" if dry_run else "slimmed"
+    print(
+        f"compact: {verb} crossref_raw in {slim['rows']} rows "
+        f"({slim['bytes_saved'] / 1e6:.1f} MB)"
+    )
+    try:
+        from ednews import embeddings
+
+        vec = embeddings.compact_vec_tables(conn, dry_run=dry_run)
+        details["vec"] = vec
+        for table, st in vec.items():
+            print(
+                f"compact: {table} {st['rows']} rows, "
+                f"chunks {st['chunks_before']} -> {st['chunks_after']}"
+            )
+    except ImportError as e:
+        print(f"compact: vec tables skipped ({e})")
+    pruned = manage_db.prune_maintenance_runs(conn, dry_run=dry_run)
+    details["maintenance_runs_pruned"] = pruned
+    print(
+        f"compact: {'would delete' if dry_run else 'deleted'} "
+        f"{pruned} old maintenance_runs rows"
+    )
+    return details
+
+
+def cmd_manage_db_compact(args):
+    """Reclaim space, then VACUUM (skipped with --dry-run)."""
+    from ..db import manage_db
+
+    dry_run = getattr(args, "dry_run", False)
+    conn = get_conn()
+    started, run_id = start_maintenance_run(conn, "compact", {"dry_run": dry_run})
+    status = "failed"
+    details: dict = {}
+    try:
+        details = _compact(conn, dry_run)
+        if not dry_run:
+            ok = manage_db.vacuum_db(conn)
+            print("vacuum: ok" if ok else "vacuum: failed")
+        status = "ok"
+    except Exception as e:
+        details = {"error": str(e)}
+        raise
+    finally:
+        finalize_maintenance_run(conn, "compact", run_id, started, status, details)
+        conn.close()
+
+
 def cmd_manage_db_vacuum(args):
     from ..db import manage_db
 
@@ -426,6 +506,26 @@ def cmd_manage_db_run_all(args):
             conn.close()
     except Exception:
         logger.exception("cleanup steps failed")
+
+    print("Pruning orphaned embeddings...")
+    try:
+        conn = get_conn()
+        try:
+            _prune_embeddings(conn, getattr(args, "dry_run", False))
+        finally:
+            conn.close()
+    except Exception:
+        logger.exception("prune-embeddings failed in run-all")
+
+    print("Compacting...")
+    try:
+        conn = get_conn()
+        try:
+            _compact(conn, getattr(args, "dry_run", False))
+        finally:
+            conn.close()
+    except Exception:
+        logger.exception("compact failed in run-all")
 
     print("Running VACUUM...")
     try:

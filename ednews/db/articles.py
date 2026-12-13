@@ -10,6 +10,11 @@ from .utils import normalize_date_ymd
 logger = logging.getLogger("ednews.db.articles")
 
 
+def _now_if(raw: str | None) -> str | None:
+    """Timestamp for ``enriched_at`` when Crossref data is being stored."""
+    return datetime.now(timezone.utc).isoformat() if raw else None
+
+
 def upsert_article(
     conn,
     doi: str | None,
@@ -116,9 +121,9 @@ def upsert_article(
         try:
             cur.execute(
                 """
-                INSERT OR REPLACE INTO articles (id, doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, fetched_at, published)
+                INSERT OR REPLACE INTO articles (id, doi, title, authors, abstract, crossref_raw, enriched_at, feed_id, publication_id, issn, fetched_at, published)
                 VALUES (
-                    (SELECT id FROM articles WHERE doi = ?), ?, ?, ?, ?, COALESCE(?, (SELECT crossref_xml FROM articles WHERE doi = ?)), COALESCE(?, (SELECT feed_id FROM articles WHERE doi = ?)), COALESCE((SELECT publication_id FROM articles WHERE doi = ?), ?), COALESCE((SELECT issn FROM articles WHERE doi = ?), ?), ?, COALESCE(?, (SELECT published FROM articles WHERE doi = ?))
+                    (SELECT id FROM articles WHERE doi = ?), ?, ?, ?, ?, COALESCE(?, (SELECT crossref_raw FROM articles WHERE doi = ?)), (SELECT enriched_at FROM articles WHERE doi = ?), COALESCE(?, (SELECT feed_id FROM articles WHERE doi = ?)), COALESCE((SELECT publication_id FROM articles WHERE doi = ?), ?), COALESCE((SELECT issn FROM articles WHERE doi = ?), ?), ?, COALESCE(?, (SELECT published FROM articles WHERE doi = ?))
                 )
                 """,
                 (
@@ -128,6 +133,7 @@ def upsert_article(
                     authors,
                     abstract,
                     None,
+                    doi,
                     doi,
                     feed_id,
                     doi,
@@ -219,20 +225,20 @@ def get_article_metadata(conn: sqlite3.Connection, doi: str) -> dict | None:
     try:
         cur = conn.cursor()
         cur.execute(
-            "SELECT authors, abstract, crossref_xml, published FROM articles WHERE doi = ? LIMIT 1",
+            "SELECT authors, abstract, crossref_raw, published FROM articles WHERE doi = ? LIMIT 1",
             (doi,),
         )
         row = cur.fetchone()
         if not row:
             return None
-        authors, abstract, crossref_xml, published = row
+        authors, abstract, crossref_raw, published = row
         out = {}
         if authors:
             out["authors"] = authors
         if abstract:
             out["abstract"] = abstract
-        if crossref_xml:
-            out["raw"] = crossref_xml
+        if crossref_raw:
+            out["raw"] = crossref_raw
         if published:
             out["published"] = published
         return out
@@ -247,13 +253,13 @@ def get_article_by_title(conn: sqlite3.Connection, title: str) -> dict | None:
     try:
         cur = conn.cursor()
         cur.execute(
-            "SELECT doi, title, authors, abstract, crossref_xml, published FROM articles WHERE lower(trim(title)) = lower(trim(?)) LIMIT 1",
+            "SELECT doi, title, authors, abstract, crossref_raw, published FROM articles WHERE lower(trim(title)) = lower(trim(?)) LIMIT 1",
             (title,),
         )
         row = cur.fetchone()
         if not row:
             return None
-        doi, atitle, authors, abstract, crossref_xml, published = row
+        doi, atitle, authors, abstract, crossref_raw, published = row
         out = {}
         if doi:
             out["doi"] = doi
@@ -263,8 +269,8 @@ def get_article_by_title(conn: sqlite3.Connection, title: str) -> dict | None:
             out["authors"] = authors
         if abstract:
             out["abstract"] = abstract
-        if crossref_xml:
-            out["raw"] = crossref_xml
+        if crossref_raw:
+            out["raw"] = crossref_raw
         if published:
             out["published"] = published
         return out
@@ -279,7 +285,7 @@ def enrich_articles_from_crossref(
     cur = conn.cursor()
     logger.info("Enriching up to %s articles from Crossref", batch_size)
     cur.execute(
-        "SELECT articles.doi FROM articles LEFT JOIN items on items.doi = articles.doi WHERE articles.crossref_xml IS NULL OR articles.crossref_xml = '' ORDER BY COALESCE(items.published, items.fetched_at, articles.fetched_at) DESC LIMIT ?",
+        "SELECT articles.doi FROM articles LEFT JOIN items on items.doi = articles.doi WHERE articles.enriched_at IS NULL ORDER BY COALESCE(items.published, items.fetched_at, articles.fetched_at) DESC LIMIT ?",
         (batch_size,),
     )
     rows = cur.fetchall()
@@ -299,8 +305,9 @@ def enrich_articles_from_crossref(
             abstract = cr.get("abstract")
             raw = cr.get("raw")
             cur.execute(
-                "UPDATE articles SET authors = COALESCE(?, authors), abstract = COALESCE(?, abstract), crossref_xml = ? WHERE doi = ?",
-                (authors, abstract, raw, doi),
+                "UPDATE articles SET authors = COALESCE(?, authors), abstract = COALESCE(?, abstract), "
+                "crossref_raw = COALESCE(?, crossref_raw), enriched_at = COALESCE(?, enriched_at) WHERE doi = ?",
+                (authors, abstract, raw, _now_if(raw), doi),
             )
             conn.commit()
             try:
@@ -324,7 +331,7 @@ def get_missing_crossref_dois(
 ) -> list:
     cur = conn.cursor()
     cur.execute(
-        "SELECT articles.doi FROM articles LEFT JOIN items on items.doi = articles.doi WHERE articles.doi IS NOT NULL AND (articles.crossref_xml IS NULL OR articles.crossref_xml = '') ORDER BY COALESCE(items.published, items.fetched_at, articles.fetched_at) DESC LIMIT ? OFFSET ?",
+        "SELECT articles.doi FROM articles LEFT JOIN items on items.doi = articles.doi WHERE articles.doi IS NOT NULL AND articles.enriched_at IS NULL ORDER BY COALESCE(items.published, items.fetched_at, articles.fetched_at) DESC LIMIT ? OFFSET ?",
         (limit, offset),
     )
     rows = cur.fetchall()
@@ -356,11 +363,12 @@ def update_article_crossref(
             UPDATE articles SET
                 authors = COALESCE(?, authors),
                 abstract = COALESCE(?, abstract),
-                crossref_xml = COALESCE(?, crossref_xml),
+                crossref_raw = COALESCE(?, crossref_raw),
+                enriched_at = COALESCE(?, enriched_at),
                 published = COALESCE(?, published)
             WHERE doi = ?
             """,
-            (authors, abstract, raw, published, doi),
+            (authors, abstract, raw, _now_if(raw), published, doi),
         )
         conn.commit()
         updated = cur.rowcount if hasattr(cur, "rowcount") else None

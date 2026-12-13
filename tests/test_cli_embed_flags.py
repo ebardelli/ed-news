@@ -21,8 +21,8 @@ def _setup_monkeypatches(monkeypatch, called):
     monkeypatch.setattr(ed_main.sqlite3, "connect", fake_connect)
 
     # Replace embedding functions with no-ops that record calls
-    monkeypatch.setattr(ed_main.embeddings, "create_database", lambda conn: called.append("create_database"))
-    monkeypatch.setattr(ed_main.embeddings, "generate_and_insert_embeddings_local", lambda conn, model=None, batch_size=None: called.append("articles"))
+    monkeypatch.setattr(ed_main.embeddings, "create_articles_vec", lambda conn: called.append("create_articles_vec"))
+    monkeypatch.setattr(ed_main.embeddings, "generate_and_insert_article_embeddings", lambda conn, model=None, batch_size=None, force=False: called.append("articles"))
     monkeypatch.setattr(ed_main.embeddings, "create_headlines_vec", lambda conn: called.append("create_headlines_vec"))
     monkeypatch.setattr(ed_main.embeddings, "generate_and_insert_headline_embeddings", lambda conn, model=None, batch_size=None: called.append("headlines"))
 

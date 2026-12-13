@@ -42,7 +42,8 @@ Stores enriched article metadata (typically from Crossref).
 | `title` | TEXT | Article title |
 | `authors` | TEXT | Author list (comma-separated or formatted) |
 | `abstract` | TEXT | Article abstract |
-| `crossref_xml` | TEXT | Raw Crossref XML response (if fetched) |
+| `crossref_raw` | TEXT | Stored Crossref response: the REST API JSON with bulky unused keys removed (`config.CROSSREF_DROP_KEYS`: `reference`, `assertion`, `link`, `license`, `funder`, `indexed`, `relation`), or unixref XML on the fallback path. Renamed from `crossref_xml` |
+| `enriched_at` | TEXT | When Crossref data was stored (ISO timestamp). `NULL` = not yet enriched; the enrichment queries select on this |
 | `feed_id` | TEXT | Feed key from configuration |
 | `publication_id` | TEXT | Publication DOI prefix (e.g., "10.3102") |
 | `issn` | TEXT | Publication ISSN |
@@ -53,6 +54,8 @@ Stores enriched article metadata (typically from Crossref).
 - `UNIQUE(doi)` - Each DOI appears only once
 
 **Indexes:** `idx_articles_feed_id` on `(feed_id)`, `idx_articles_published` on `(published)`
+
+**Migration:** `migrate_articles_crossref_columns()` renames `crossref_xml` → `crossref_raw` and adds `enriched_at`, backfilling it from `fetched_at` for rows that already have Crossref data. It is idempotent and runs from both `init_db()` and `manage-db migrate`, so existing databases are upgraded on the next `ednews fetch`. Existing JSON is slimmed by `manage-db compact`, not by the migration.
 
 ### `publications`
 
@@ -107,6 +110,8 @@ Logs database maintenance operations.
 | `finished` | TEXT | End timestamp |
 | `duration` | REAL | Duration in seconds |
 | `details` | TEXT | Additional details (JSON or text) |
+
+`manage-db compact` (and `run-all`) deletes rows older than `config.MAINTENANCE_RUNS_KEEP_DAYS` (90), always keeping the newest `config.MAINTENANCE_RUNS_KEEP_MIN` (50).
 
 ## Views
 
@@ -185,22 +190,25 @@ LIMIT 10
 
 ### Find Similar Articles (with embeddings)
 
+Uses the vec0 KNN index (`MATCH` + `k`) instead of scanning every row. The
+index orders by L2 distance; embeddings are unit-length, so that matches cosine
+order, and `vec_distance_cosine` gives the reported distance.
+
 ```sql
-SELECT
-    a.id,
-    a.title,
-    distance
-FROM articles a
-JOIN (
-    SELECT
-        rowid,
-        distance
+SELECT a.id, a.title, v.cos_distance
+FROM (
+    SELECT rowid, vec_distance_cosine(embedding, :target) AS cos_distance
     FROM articles_vec
-    WHERE embedding MATCH ?
-    ORDER BY distance
-    LIMIT 5
-) v ON a.id = v.rowid
+    WHERE embedding MATCH :target AND k = 21
+) v
+JOIN articles a ON a.id = v.rowid
+WHERE a.id != :source_id
+ORDER BY v.cos_distance
 ```
+
+`ednews.build.similarity` then drops matches farther than
+`SIMILAR_MAX_DISTANCE` (0.25), skips title-only articles with fewer than
+`SIMILAR_MIN_TITLE_WORDS` (4) words in the title, and collapses repeated titles.
 
 ## Maintenance Operations
 
@@ -255,8 +263,30 @@ Removes all articles for a specific feed.
 uv run ednews manage-db remove-feed-articles --feed feed-key
 ```
 
+### `prune-embeddings`
+Deletes rows from `articles_vec` / `headlines_vec` whose article or headline no
+longer exists. Article deletes elsewhere in maintenance don't touch the vec
+tables, so this is what keeps them from accumulating dead vectors.
+
+```bash
+uv run ednews manage-db prune-embeddings --dry-run
+```
+
+### `compact`
+Reclaims space, then VACUUMs (VACUUM is skipped with `--dry-run`):
+- slims stored Crossref JSON in `articles.crossref_raw` (drops `config.CROSSREF_DROP_KEYS`)
+- rebuilds `articles_vec` / `headlines_vec` when they hold more vec0 chunks than their rows need. vec0 allocates 1,024-vector chunks and never frees a partly used one after deletes
+- trims old `maintenance_runs` rows
+
+Every step is idempotent.
+
+```bash
+uv run ednews manage-db compact --dry-run
+uv run ednews manage-db compact
+```
+
 ### `run-all`
-Runs all maintenance operations in sequence.
+Runs migrations, sync-publications, cleanup, prune-embeddings, compact and vacuum in sequence.
 
 ```bash
 uv run ednews manage-db run-all --older-than-days 7

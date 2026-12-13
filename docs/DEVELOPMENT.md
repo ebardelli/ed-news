@@ -187,7 +187,7 @@ uv run ednews serve --directory test-build
 
 ```bash
 uv run ednews build
-just deploy        # scripts/deploy.sh: upload build/db/*.parquet to R2, then wrangler deploy
+just deploy        # scripts/deploy.sh: check asset sizes, write _headers, wrangler deploy
 ```
 
 `just get-db` / `just put-db` download/upload the production `ednews.db` from/to the R2 cache (`scripts/db-cache.sh`). Needs Node >= 22 and `CLOUDFLARE_API_TOKEN` (or `npx wrangler login`). CI deploys automatically; see Deployment in `ARCHITECTURE.md`.

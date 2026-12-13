@@ -1,6 +1,7 @@
 """Schema migrations for ednews DB (extracted from manage_db)."""
 
 import logging
+from datetime import datetime, timezone
 
 logger = logging.getLogger("ednews.manage_db.migrations")
 
@@ -163,6 +164,40 @@ def migrate_add_items_authors(conn):
         logger.exception("migrate_add_items_authors failed")
 
 
+def migrate_articles_crossref_columns(conn) -> dict:
+    """Rename ``articles.crossref_xml`` -> ``crossref_raw`` and add ``enriched_at``.
+
+    The old name was wrong: the column holds the Crossref JSON response, or
+    unixref XML on the fallback path. ``enriched_at`` becomes the "already
+    enriched" marker; when added it is backfilled from ``fetched_at`` for
+    rows that already have Crossref data. Idempotent, and cheap enough to
+    run from ``init_db``.
+    """
+    result = {"renamed": False, "added_enriched_at": False, "backfilled": 0}
+    cur = conn.cursor()
+    cols = {c[1] for c in cur.execute("PRAGMA table_info(articles)").fetchall()}
+    if not cols:
+        return result
+    if "crossref_xml" in cols and "crossref_raw" not in cols:
+        cur.execute("ALTER TABLE articles RENAME COLUMN crossref_xml TO crossref_raw")
+        result["renamed"] = True
+        logger.info("Renamed articles.crossref_xml to crossref_raw")
+    if "enriched_at" not in cols:
+        cur.execute("ALTER TABLE articles ADD COLUMN enriched_at TEXT")
+        result["added_enriched_at"] = True
+        cur.execute(
+            "UPDATE articles SET enriched_at = COALESCE(NULLIF(fetched_at, ''), ?) "
+            "WHERE enriched_at IS NULL AND COALESCE(crossref_raw, '') != ''",
+            (datetime.now(timezone.utc).isoformat(),),
+        )
+        result["backfilled"] = cur.rowcount or 0
+        logger.info(
+            "Added articles.enriched_at; backfilled %d rows", result["backfilled"]
+        )
+    conn.commit()
+    return result
+
+
 def migrate_normalize_published_dates(conn):
     """Normalize all published values to YYYY-MM-DD across items, articles, headlines."""
     from .utils import normalize_date_ymd
@@ -206,6 +241,10 @@ def migrate_db(conn):
             return False
         migrate_update_combined_view(conn)
         migrate_add_items_authors(conn)
+        logger.info(
+            "migrate_articles_crossref_columns: %s",
+            migrate_articles_crossref_columns(conn),
+        )
         totals = migrate_normalize_published_dates(conn)
         logger.info("migrate_normalize_published_dates: %s", totals)
         from .schema import ensure_indexes

@@ -27,7 +27,7 @@ def find_sciencedirect_items_missing_metadata(
     """
     cur = conn.cursor()
     q = (
-        "SELECT i.id, i.doi, i.link, i.title, a.id as article_id, a.authors, a.abstract, a.crossref_xml "
+        "SELECT i.id, i.doi, i.link, i.title, a.id as article_id, a.authors, a.abstract, a.crossref_raw "
         "FROM items i LEFT JOIN articles a ON a.doi = i.doi "
         "WHERE i.link LIKE '%sciencedirect.com%'"
     )
@@ -37,7 +37,7 @@ def find_sciencedirect_items_missing_metadata(
     rows = cur.fetchall()
     results = []
     for r in rows:
-        item_id, doi, link, title, article_id, authors, abstract, crossref_xml = r
+        item_id, doi, link, title, article_id, authors, abstract, crossref_raw = r
         results.append(
             {
                 "item_id": item_id,
@@ -47,7 +47,7 @@ def find_sciencedirect_items_missing_metadata(
                 "article_id": article_id,
                 "authors": authors,
                 "abstract": abstract,
-                "crossref_xml": crossref_xml,
+                "crossref_raw": crossref_raw,
             }
         )
     return results

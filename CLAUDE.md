@@ -38,5 +38,5 @@ The CLI is also accessible as `uv run python main.py <command>`. Justfile shortc
 - **Deduplication** happens at three levels: URL hash, `(guid, link, title, published)` tuple, and DOI uniqueness.
 - **Feed fetching** uses `ThreadPoolExecutor` with 8 workers.
 - **Crossref retries** are configured in `ednews/config.py` (`CROSSREF_*` constants).
-- **Deploy** is a Cloudflare Worker (`wrangler.jsonc`, `scripts/deploy.sh`, `just deploy`): `build/` as static assets, `build/db/*.parquet` from R2 via `worker/index.js`. See Deployment in `docs/ARCHITECTURE.md`.
+- **Deploy** is a Cloudflare Worker (`wrangler.jsonc`, `scripts/deploy.sh`, `just deploy`): `build/` (including `build/db/*.parquet`) as static assets, no Worker script; R2 only caches CI's `ednews.db`. See Deployment in `docs/ARCHITECTURE.md`.
 - **Embeddings** are optional; stored in sqlite-vec virtual tables via `uv run ednews embed`.

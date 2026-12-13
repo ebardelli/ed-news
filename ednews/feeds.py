@@ -548,13 +548,9 @@ def _enrich_new_item(conn, cur, item_rowid: int, entry: dict, feed_id: str) -> N
         )
         if raw_crossref:
             try:
-                cur.execute(
-                    "UPDATE articles SET crossref_xml = ? WHERE doi = ?",
-                    (raw_crossref, doi),
-                )
-                conn.commit()
+                eddb.update_article_crossref(conn, doi, raw=raw_crossref)
             except Exception:
-                logger.debug("failed to store crossref_xml for doi=%s", doi)
+                logger.debug("failed to store crossref_raw for doi=%s", doi)
         if aid and item_rowid:
             try:
                 cur.execute("UPDATE items SET doi = ? WHERE id = ?", (doi, item_rowid))

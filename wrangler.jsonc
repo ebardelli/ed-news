@@ -1,18 +1,15 @@
-// Cloudflare Worker serving the static site (build/) as Workers static assets.
-// The parquet exports under build/db/ are served from R2 instead (articles.parquet
-// is over the 25 MiB per-asset limit): `run_worker_first` routes /db/* to
-// worker/index.js, which streams them from the DB_EXPORTS bucket. Everything else
-// is served straight from assets without invoking the Worker.
+// Cloudflare Worker serving the static site (build/) as Workers static assets,
+// including the parquet exports under build/db/ (CORS/cache headers for /db/* come
+// from build/_headers, written by scripts/deploy.sh). Assets-only: no Worker script.
+// The ed-news-db R2 bucket still holds CI's working DB (cache/ednews.db); see
+// scripts/db-cache.sh. It is not bound here.
 // Deploy: `uv run ednews build && just deploy` (CI does this after every update run).
 {
   "name": "ed-news",
   "account_id": "13cf1744267ed04b78553facb42cad2b",
   "compatibility_date": "2026-10-18",
-  "main": "worker/index.js",
   "routes": [{ "pattern": "ed-news.ebardelli.com", "custom_domain": true }],
   "assets": {
     "directory": "./build",
-    "run_worker_first": ["/db/*"],
   },
-  "r2_buckets": [{ "binding": "DB_EXPORTS", "bucket_name": "ed-news-db" }],
 }

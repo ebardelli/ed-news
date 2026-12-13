@@ -15,7 +15,7 @@ def setup_db(conn):
     # Insert an item that currently has a DOI from the wrong publisher
     cur.execute("INSERT INTO items (doi, feed_id, guid, title, link, url_hash, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ("10.3386/w28669", "f1", "g1", "The Insurance Value of Financial Aid", "http://example/1", "h1", now, now))
     # Insert an article row for that doi but with wrong publication_id
-    cur.execute("INSERT INTO articles (doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ("10.3386/w28669", "The Insurance Value of Financial Aid", "A", "abs", None, "f1", "wrongpub", None, now, now))
+    cur.execute("INSERT INTO articles (doi, title, authors, abstract, crossref_raw, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ("10.3386/w28669", "The Insurance Value of Financial Aid", "A", "abs", None, "f1", "wrongpub", None, now, now))
     conn.commit()
 
 

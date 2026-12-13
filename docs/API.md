@@ -23,6 +23,9 @@ USER_AGENT: str                     # HTTP User-Agent header
 CROSSREF_MAILTO: str | None         # From $CROSSREF_MAILTO; contact for Crossref's polite pool
 crossref_user_agent() -> str        # USER_AGENT plus site link and mailto (Crossref requests)
 DEFAULT_MODEL: str                  # Default embedding model
+SIMILAR_TOP_N: int                  # Max suggestions per item (5)
+SIMILAR_MAX_DISTANCE: float         # Cosine-distance cutoff for suggestions (0.25)
+SIMILAR_MIN_TITLE_WORDS: int        # Min title words for title-only articles (4)
 HTTP_RETRIES: int                   # Retries for the shared feed-fetching session
 HTTP_BACKOFF: float                 # Backoff factor for the feed-fetching session
 CROSSREF_TIMEOUT: int               # Crossref API timeout (seconds)
@@ -89,7 +92,7 @@ def upsert_article(conn: sqlite3.Connection, article: dict) -> bool:
     Args:
         conn: SQLite connection object.
         article: Dict with keys: doi, title, authors, abstract, feed_id,
-                publication_id, issn, published, fetched_at, crossref_xml
+                publication_id, issn, published, fetched_at, crossref_raw
     
     Returns:
         True if inserted/updated successfully.
@@ -399,21 +402,17 @@ def upsert_embeddings(conn: sqlite3.Connection, table_name: str,
 ### Similarity Search
 
 ```python
-def query_similar(conn: sqlite3.Connection, table_name: str,
-                 query_text: str, limit: int = 5,
-                 model: str | None = None) -> list[tuple[int, float]]:
-    """Find similar items using cosine similarity.
-    
-    Args:
-        conn: SQLite connection object.
-        table_name: Name of vec virtual table.
-        query_text: Text to find similar items for.
-        limit: Number of results to return.
-        model: Model name (default: nomic-embed-text-v1.5).
-    
-    Returns:
-        List of (rowid, distance) tuples, ordered by similarity.
-    """
+def load_vec(conn: sqlite3.Connection) -> None:
+    """Load sqlite-vec into conn unless already loaded."""
+
+def knn(conn: sqlite3.Connection, table_name: str, rowid: int,
+        k: int) -> list[tuple[int, float]]:
+    """Up to k (rowid, cosine_distance) neighbours of rowid (itself excluded),
+    closest first, via the vec0 KNN index."""
+
+def prune_orphan_embeddings(conn: sqlite3.Connection,
+                            dry_run: bool = False) -> dict[str, int]:
+    """Delete vec rows whose article/headline is gone; returns {table: count}."""
 ```
 
 ## `ednews.build`
@@ -441,10 +440,16 @@ def read_firehose_by_source(db_path: Path, per_source_limit: int = 5) -> list[di
 ### Similarity (`ednews.build.similarity`)
 
 ```python
-def get_similar_articles_by_doi(conn, doi, top_n=5, ...) -> list[dict]
+def get_similar_articles_by_doi(conn, doi, top_n=5, max_distance=0.25) -> list[dict]
+def similar_articles_for_id(conn, article_id, top_n=5, max_distance=0.25) -> list[dict]
+def similar_headlines_for_id(conn, headline_id, top_n=5, max_distance=0.25) -> list[dict]
 def attach_similar_articles(conn, articles) -> None   # sets "similar_articles"
 def attach_similar_headlines(conn, headlines) -> None # sets "similar_headlines"
 ```
+
+Defaults come from `config.SIMILAR_TOP_N`, `SIMILAR_MAX_DISTANCE` and
+`SIMILAR_MIN_TITLE_WORDS`. Results are filtered by the distance cutoff, skip
+title-only articles with short titles, and drop repeated titles.
 
 ### RSS (`ednews.build.rss`)
 
@@ -669,6 +674,7 @@ Most functionality is available via both CLI and Python API:
 | `embed` | `embeddings.upsert_embeddings()` |
 | `db-init` | `db.init_db()` |
 | `manage-db vacuum` | `db.vacuum_db()` |
+| `manage-db compact` | `manage_db.slim_crossref_raw_rows()`, `embeddings.compact_vec_tables()`, `manage_db.prune_maintenance_runs()`, `db.vacuum_db()` |
 | `headlines` | `news.fetch_all()` |
 
 The CLI (`ednews.cli`) is a thin wrapper around the Python API.

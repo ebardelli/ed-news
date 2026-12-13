@@ -41,7 +41,8 @@ def init_db(conn: sqlite3.Connection):
             title TEXT,
             authors TEXT,
             abstract TEXT,
-            crossref_xml TEXT,
+            crossref_raw TEXT,
+            enriched_at TEXT,
             feed_id TEXT,
             publication_id TEXT,
             issn TEXT,
@@ -96,6 +97,10 @@ def init_db(conn: sqlite3.Connection):
     try:
         from . import migrations
 
+        try:
+            migrations.migrate_articles_crossref_columns(conn)
+        except Exception:
+            logger.exception("Failed to migrate articles crossref columns during init_db")
         try:
             migrations.create_combined_view(conn)
         except Exception:

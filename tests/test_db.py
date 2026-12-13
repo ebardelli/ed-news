@@ -79,7 +79,7 @@ def test_enrich_articles_from_crossref_updates_rows():
 
     updated = db.enrich_articles_from_crossref(conn, fake_fetcher, batch_size=10)
     assert updated == 1
-    cur.execute('SELECT authors, abstract, crossref_xml FROM articles WHERE doi = ?', (doi1,))
+    cur.execute('SELECT authors, abstract, crossref_raw FROM articles WHERE doi = ?', (doi1,))
     r = cur.fetchone()
     assert r[0] == 'Auth' and r[1] == 'Abs' and r[2] == '<xml/>'
     conn.close()

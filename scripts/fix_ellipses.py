@@ -73,7 +73,7 @@ def augment_article_from_crossref(conn: sqlite3.Connection, doi: str, dry_run: b
         if abstract:
             cur.execute("UPDATE articles SET abstract = COALESCE(?, abstract) WHERE doi = ?", (abstract, doi))
         if raw:
-            cur.execute("UPDATE articles SET crossref_xml = ? WHERE doi = ?", (raw, doi))
+            eddb.update_article_crossref(conn, doi, raw=raw)
         if published:
             cur.execute("UPDATE articles SET published = COALESCE(?, published) WHERE doi = ?", (published, doi))
         conn.commit()
@@ -129,11 +129,10 @@ def main(argv=None):
         try:
             if args.recompute_all:
                 logger.info("Recomputing embeddings for all articles")
-                # current implementation generates embeddings for all articles without explicit flag; call it
-                embeddings.generate_and_insert_embeddings_local(conn)
+                embeddings.generate_and_insert_article_embeddings(conn, force=True)
             else:
                 logger.info("Generating embeddings (will skip existing ones)")
-                embeddings.generate_and_insert_embeddings_local(conn)
+                embeddings.generate_and_insert_article_embeddings(conn)
         except Exception:
             logger.exception("Failed to generate embeddings")
 

@@ -24,6 +24,31 @@ from ednews import http as http_helper
 from ednews import config as _config
 
 
+def slim_crossref_raw(raw: str | None) -> str | None:
+    """Drop the bulky, unused keys (``config.CROSSREF_DROP_KEYS``) from a
+    stored Crossref JSON response.
+
+    Accepts the full ``{"status", "message", ...}`` envelope or a bare
+    message. Anything that isn't a JSON object (unixref XML, malformed
+    text) is returned unchanged. Idempotent.
+    """
+    if not raw or not raw.lstrip().startswith("{"):
+        return raw
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw
+    if not isinstance(data, dict):
+        return raw
+    msg = data.get("message") if isinstance(data.get("message"), dict) else data
+    dropped = False
+    for key in _config.CROSSREF_DROP_KEYS:
+        if key in msg:
+            del msg[key]
+            dropped = True
+    return json.dumps(data, separators=(",", ":")) if dropped else raw
+
+
 def _query_crossref_doi_by_title_uncached(
     title: str | None, preferred_publication_id: str | None = None, timeout: int = 8
 ) -> str | None:
@@ -459,7 +484,7 @@ def _fetch_crossref_metadata_impl(
             # if we fetched JSON, include its text representation
             if json_message is not None and json_resp is not None:
                 try:
-                    out["raw"] = json.dumps(json_resp)
+                    out["raw"] = slim_crossref_raw(json.dumps(json_resp))
                 except Exception:
                     out["raw"] = str(json_resp)
         except (TypeError, ValueError):

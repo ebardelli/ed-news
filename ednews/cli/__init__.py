@@ -21,6 +21,8 @@ from .manage_db import (
     cmd_manage_db_cleanup_filtered_title,
     cmd_manage_db_fix_encoding,
     cmd_manage_db_vacuum,
+    cmd_manage_db_prune_embeddings,
+    cmd_manage_db_compact,
     cmd_manage_db_migrate,
     cmd_manage_db_rematch,
     cmd_manage_db_sync_publications,
@@ -225,6 +227,25 @@ def run() -> None:
     p_vacuum = manage_sub.add_parser("vacuum", help="Run VACUUM on the configured DB")
     p_vacuum.set_defaults(func=lambda args: cmd_manage_db_vacuum(args))
 
+    p_prune = manage_sub.add_parser(
+        "prune-embeddings",
+        help="Delete embeddings whose article/headline no longer exists",
+    )
+    p_prune.add_argument(
+        "--dry-run", action="store_true", help="Only report how many would be deleted"
+    )
+    p_prune.set_defaults(func=cmd_manage_db_prune_embeddings)
+
+    p_compact = manage_sub.add_parser(
+        "compact",
+        help="Reclaim space: slim stored Crossref JSON, rebuild sparse vec tables, "
+        "trim old maintenance_runs, then VACUUM",
+    )
+    p_compact.add_argument(
+        "--dry-run", action="store_true", help="Only report what would change"
+    )
+    p_compact.set_defaults(func=cmd_manage_db_compact)
+
     p_migrate = manage_sub.add_parser(
         "migrate", help="Run schema migrations (no-op placeholder)"
     )
@@ -297,7 +318,7 @@ def run() -> None:
 
     p_runall = manage_sub.add_parser(
         "run-all",
-        help="Run migrations, sync publications, cleanup, and vacuum in sequence",
+        help="Run migrations, sync publications, cleanup, prune embeddings, compact, and vacuum in sequence",
     )
     p_runall.add_argument(
         "--older-than-days", type=int, default=None, help="Pass-through to cleanup step"

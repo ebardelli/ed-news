@@ -8,6 +8,7 @@ keeping implementation split across smaller modules.
 from .schema import init_db, create_combined_view
 from .migrations import migrate_db, migrate_add_items_url_hash
 from .maintenance_vacuum import vacuum_db
+from .maintenance_compact import slim_crossref_raw_rows, prune_maintenance_runs
 from .maintenance_log import log_maintenance_run
 from .maintenance_cleanup import cleanup_empty_articles, cleanup_filtered_titles
 from .maintenance_encoding import repair_text_encoding
@@ -23,6 +24,8 @@ __all__ = [
     "migrate_db",
     "migrate_add_items_url_hash",
     "vacuum_db",
+    "slim_crossref_raw_rows",
+    "prune_maintenance_runs",
     "log_maintenance_run",
     "cleanup_empty_articles",
     "cleanup_filtered_titles",

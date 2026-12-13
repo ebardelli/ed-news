@@ -3,7 +3,8 @@
 This module provides a small, test-friendly wrapper around sqlite-vec and
 the local nomic embed API. It supports creating named virtual tables (for
 articles and headlines), generating embeddings for arbitrary (id, text)
-tuples and querying nearest neighbours using cosine distance.
+tuples, nearest-neighbour lookups (``knn``) and pruning embeddings whose
+source row was deleted (``prune_orphan_embeddings``).
 """
 
 import sqlite3
@@ -17,14 +18,143 @@ DATABASE_NAME = str(config.DB_PATH)
 MODEL_NAME = config.DEFAULT_MODEL
 
 
+# vec table -> the table whose ``id`` its rowids mirror.
+VEC_TABLES = {"articles_vec": "articles", "headlines_vec": "headlines"}
+
+
+def load_vec(conn: sqlite3.Connection) -> None:
+    """Load the sqlite-vec extension into ``conn`` unless it is already loaded."""
+    try:
+        conn.execute("SELECT vec_version()")
+        return
+    except sqlite3.OperationalError:
+        pass
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+
+
+def knn(
+    conn: sqlite3.Connection, table_name: str, rowid: int, k: int
+) -> List[Tuple[int, float]]:
+    """Nearest neighbours of ``rowid`` in a vec0 table, excluding itself.
+
+    Uses the vec0 KNN index (``MATCH`` + ``k``) rather than scanning every
+    row. Returns up to ``k`` ``(rowid, cosine_distance)`` pairs, closest
+    first. Raises ``sqlite3.OperationalError`` when the table or extension
+    is unavailable.
+    """
+    load_vec(conn)
+    row = conn.execute(
+        f"SELECT embedding FROM {table_name} WHERE rowid = ?", (rowid,)
+    ).fetchone()
+    if not row or not row[0]:
+        return []
+    target = row[0]
+    rows = conn.execute(
+        f"""
+        SELECT rowid, vec_distance_cosine(embedding, ?)
+        FROM {table_name}
+        WHERE embedding MATCH ? AND k = ?
+        ORDER BY distance
+        """,
+        (target, target, k + 1),
+    ).fetchall()
+    return [(r, float(d)) for r, d in rows if r != rowid][:k]
+
+
+def prune_orphan_embeddings(
+    conn: sqlite3.Connection, dry_run: bool = False
+) -> dict[str, int]:
+    """Delete vec rows whose source article/headline no longer exists.
+
+    Returns ``{vec_table: count}`` of rows deleted (or that would be, with
+    ``dry_run``). Tables that don't exist are skipped.
+    """
+    load_vec(conn)
+    out: dict[str, int] = {}
+    for vec_table, base in VEC_TABLES.items():
+        try:
+            orphans = [
+                r[0]
+                for r in conn.execute(
+                    f"SELECT rowid FROM {vec_table} "
+                    f"WHERE rowid NOT IN (SELECT id FROM {base})"
+                )
+            ]
+        except sqlite3.OperationalError:
+            continue
+        if orphans and not dry_run:
+            conn.executemany(
+                f"DELETE FROM {vec_table} WHERE rowid = ?", [(r,) for r in orphans]
+            )
+            conn.commit()
+        out[vec_table] = len(orphans)
+    return out
+
+
+def compact_vec_tables(
+    conn: sqlite3.Connection, dry_run: bool = False
+) -> dict[str, dict[str, int]]:
+    """Rebuild vec0 tables that hold more chunks than their rows need.
+
+    vec0 allocates storage in fixed-size chunks and never frees a chunk
+    once rows are deleted, so a table that has been pruned keeps the space.
+    Rebuilding (copy out, drop, recreate from the original DDL, reinsert in
+    rowid order) packs the rows into the minimum number of chunks. Run
+    VACUUM afterwards to return the space to the filesystem.
+
+    Returns ``{vec_table: {"rows", "chunks_before", "chunks_after"}}`` for
+    each table that exists; ``chunks_after`` equals ``chunks_before`` when
+    the table was already compact (or with ``dry_run``).
+    """
+    load_vec(conn)
+    out: dict[str, dict[str, int]] = {}
+    for vec_table in VEC_TABLES:
+        ddl_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (vec_table,),
+        ).fetchone()
+        if not ddl_row:
+            continue
+        rows = conn.execute(f"SELECT COUNT(*) FROM {vec_table}").fetchone()[0]
+        chunk_row = conn.execute(
+            f"SELECT COUNT(*), MAX(size) FROM {vec_table}_chunks"
+        ).fetchone()
+        chunks, chunk_size = chunk_row[0], chunk_row[1] or 1
+        needed = -(-rows // chunk_size)  # ceil
+        stats = {"rows": rows, "chunks_before": chunks, "chunks_after": chunks}
+        out[vec_table] = stats
+        if chunks <= needed or dry_run:
+            continue
+        data = conn.execute(
+            f"SELECT rowid, embedding FROM {vec_table} ORDER BY rowid"
+        ).fetchall()
+        conn.execute(f"SAVEPOINT compact_{vec_table}")
+        try:
+            conn.execute(f"DROP TABLE {vec_table}")
+            conn.execute(ddl_row[0])
+            conn.executemany(
+                f"INSERT INTO {vec_table} (rowid, embedding) VALUES (?, ?)", data
+            )
+            conn.execute(f"RELEASE compact_{vec_table}")
+        except Exception:
+            conn.execute(f"ROLLBACK TO compact_{vec_table}")
+            conn.execute(f"RELEASE compact_{vec_table}")
+            raise
+        conn.commit()
+        stats["chunks_after"] = conn.execute(
+            f"SELECT COUNT(*) FROM {vec_table}_chunks"
+        ).fetchone()[0]
+    return out
+
+
 def _ensure_vec_table(conn: sqlite3.Connection, table_name: str, dim: int = 768):
     """Create a vec0 virtual table with the given name if possible.
 
     The function silently logs and returns if the vec0 extension is not
     available (useful for CI/test environments).
     """
-    conn.enable_load_extension(True)
-    sqlite_vec.load(conn)
+    load_vec(conn)
     cur = conn.cursor()
     try:
         cur.execute(
@@ -89,8 +219,7 @@ def upsert_embeddings(
     """
     if not items:
         return 0
-    conn.enable_load_extension(True)
-    sqlite_vec.load(conn)
+    load_vec(conn)
     cur = conn.cursor()
     total = 0
     for batch in _batches(items, batch_size):
@@ -192,25 +321,6 @@ def generate_and_insert_article_embeddings(
     )
 
 
-def generate_and_insert_embeddings_local(
-    conn: sqlite3.Connection, model: Optional[str] = None, batch_size: int = 64
-):
-    """Compatibility wrapper for the older API name used by main.py.
-
-    Historically the CLI used generate_and_insert_embeddings_local. Keep a
-    wrapper that delegates to the current article embedding generator.
-    """
-    # Preserve compatibility while allowing callers to opt-in to force.
-    return generate_and_insert_article_embeddings(
-        conn, model=model, batch_size=batch_size, force=False
-    )
-
-
-def create_database(conn: sqlite3.Connection):
-    """Compatibility wrapper: create the `articles_vec` virtual table if possible."""
-    return create_articles_vec(conn)
-
-
 def generate_and_insert_embeddings_for_ids(
     conn: sqlite3.Connection, ids: List[int], model: Optional[str] = None
 ) -> int:
@@ -280,35 +390,3 @@ def generate_and_insert_headline_embeddings(
         conn, "headlines_vec", to_process, model=model, batch_size=batch_size
     )
 
-
-def find_similar_headlines_by_rowid(
-    conn: sqlite3.Connection, rowid: int, top_n: int = 5
-):
-    conn.enable_load_extension(True)
-    sqlite_vec.load(conn)
-    cur = conn.cursor()
-    cur.execute("SELECT embedding FROM headlines_vec WHERE rowid = ?", (rowid,))
-    res = cur.fetchone()
-    if not res or not res[0]:
-        return []
-    target_blob = res[0]
-    q = """
-    SELECT N.id, N.title, N.text, N.link, vec_distance_cosine(V.embedding, ?) AS distance
-    FROM headlines AS N, headlines_vec AS V
-    WHERE N.id = V.rowid AND N.id != ?
-    ORDER BY distance ASC
-    LIMIT ?
-    """
-    results = cur.execute(q, (target_blob, rowid, top_n)).fetchall()
-    out = []
-    for nid, title, text, link, distance in results:
-        out.append(
-            {
-                "id": nid,
-                "title": title,
-                "text": text,
-                "link": link,
-                "distance": float(distance) if distance is not None else None,
-            }
-        )
-    return out

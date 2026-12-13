@@ -50,7 +50,7 @@ def test_feed_entry_with_doi_is_augmented(monkeypatch):
     assert item_doi == '10.1000/testdoi'
 
     # Check articles table has Crossref-preferred fields
-    cur.execute('SELECT doi, title, authors, abstract, crossref_xml, published FROM articles WHERE doi = ?', ('10.1000/testdoi',))
+    cur.execute('SELECT doi, title, authors, abstract, crossref_raw, published FROM articles WHERE doi = ?', ('10.1000/testdoi',))
     arow = cur.fetchone()
     assert arow is not None
     a_doi, a_title, a_authors, a_abstract, a_raw, a_published = arow

@@ -20,8 +20,8 @@ def setup_db(conn):
     cur.execute("INSERT INTO items (doi, feed_id, guid, title, link, url_hash, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ("10.0/wrong", "f1", "g1", "T1", "http://example/1", "h1", now, now))
     cur.execute("INSERT INTO items (doi, feed_id, guid, title, link, url_hash, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ("10.0/right", "f1", "g2", "T2", "http://example/2", "h2", now, now))
     # insert articles for those dois (simulate an existing wrong article)
-    cur.execute("INSERT INTO articles (doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ("10.0/wrong", "Wrong", "A", "abs", None, "f1", "pubid", None, now, now))
-    cur.execute("INSERT INTO articles (doi, title, authors, abstract, crossref_xml, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ("10.0/right", "Right", "B", "abs2", None, "f1", "pubid", None, now, now))
+    cur.execute("INSERT INTO articles (doi, title, authors, abstract, crossref_raw, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ("10.0/wrong", "Wrong", "A", "abs", None, "f1", "pubid", None, now, now))
+    cur.execute("INSERT INTO articles (doi, title, authors, abstract, crossref_raw, feed_id, publication_id, issn, published, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ("10.0/right", "Right", "B", "abs2", None, "f1", "pubid", None, now, now))
     conn.commit()
 
 

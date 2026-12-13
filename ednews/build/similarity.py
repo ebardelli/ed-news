@@ -1,76 +1,150 @@
-"""Embedding-based "similar items" for articles and headlines (sqlite-vec)."""
+"""Embedding-based "similar items" for articles and headlines (sqlite-vec).
+
+Neighbours come from the vec0 KNN index (``embeddings.knn``), then are
+filtered: anything farther than ``config.SIMILAR_MAX_DISTANCE`` is dropped,
+title-only articles with very short titles are skipped (as source and as
+suggestion), and repeated titles are collapsed so near-duplicate records
+don't fill the list.
+"""
 
 from __future__ import annotations
 
 import logging
 import sqlite3
 
-import sqlite_vec
-
 from .. import config
 
-MODEL_NAME = config.DEFAULT_MODEL
-SIMILAR_TOP_N = 5
+SIMILAR_TOP_N = config.SIMILAR_TOP_N
+
+# Over-fetch from the index so filtering still leaves ``top_n`` candidates.
+_OVERFETCH = 4
 
 logger = logging.getLogger("ednews.build")
 
 
-def get_similar_articles_by_doi(
-    conn, doi, top_n=SIMILAR_TOP_N, model=MODEL_NAME, store_if_missing: bool = True
-):
-    """Return a list of similar articles for the given DOI using stored embeddings.
+def _norm_title(title: str | None) -> str:
+    return " ".join((title or "").lower().split())
 
-    Looks up the article by DOI, retrieves its embedding from the
-    ``articles_vec`` virtual table and performs a cosine-distance nearest-
-    neighbors query using sqlite-vec.
 
-    Args:
-        conn (sqlite3.Connection): Open SQLite connection.
-        doi (str): DOI of the target article.
-        top_n (int): Maximum number of similar articles to return.
-        model (str): Unused; kept for API compatibility.
-        store_if_missing (bool): Unused; kept for API compatibility.
+def _is_weak_article(title: str | None, abstract: str | None) -> bool:
+    """Title-only articles with a generic short title ("Editorial")."""
+    if (abstract or "").strip():
+        return False
+    return len((title or "").split()) < config.SIMILAR_MIN_TITLE_WORDS
 
-    Returns:
-        list: dicts with keys 'doi', 'title', 'abstract', 'distance'.
+
+def _pick(
+    candidates: list[dict], source_title: str | None, top_n: int, max_distance: float
+) -> list[dict]:
+    """Apply the distance cutoff and drop repeated titles, keeping order."""
+    seen = {_norm_title(source_title)}
+    out = []
+    for c in candidates:
+        if c["distance"] > max_distance:
+            break  # candidates are sorted by distance
+        key = _norm_title(c.get("title"))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(c)
+        if len(out) == top_n:
+            break
+    return out
+
+
+def _fetch_rows(conn, sql: str, ids: list[int]) -> dict[int, tuple]:
+    if not ids:
+        return {}
+    placeholders = ",".join("?" for _ in ids)
+    return {r[0]: r[1:] for r in conn.execute(sql.format(placeholders), ids)}
+
+
+def similar_articles_for_id(
+    conn: sqlite3.Connection,
+    article_id: int,
+    top_n: int = SIMILAR_TOP_N,
+    max_distance: float = config.SIMILAR_MAX_DISTANCE,
+) -> list[dict]:
+    """Similar articles for an ``articles.id``.
+
+    Returns dicts with keys 'doi', 'title', 'abstract', 'distance' (cosine).
     """
-    conn.enable_load_extension(True)
-    sqlite_vec.load(conn)
-    cur = conn.cursor()
+    src = conn.execute(
+        "SELECT title, abstract FROM articles WHERE id = ?", (article_id,)
+    ).fetchone()
+    if not src or _is_weak_article(*src):
+        return []
+    from .. import embeddings
 
-    cur.execute("SELECT id FROM articles WHERE doi = ? LIMIT 1", (doi,))
-    row = cur.fetchone()
+    hits = embeddings.knn(conn, "articles_vec", article_id, top_n * _OVERFETCH)
+    rows = _fetch_rows(
+        conn,
+        "SELECT id, doi, title, abstract FROM articles WHERE id IN ({})",
+        [h[0] for h in hits],
+    )
+    candidates = []
+    for rid, dist in hits:
+        row = rows.get(rid)
+        if row is None:  # orphaned vector
+            continue
+        doi, title, abstract = row
+        if _is_weak_article(title, abstract):
+            continue
+        candidates.append(
+            {"doi": doi, "title": title, "abstract": abstract, "distance": dist}
+        )
+    return _pick(candidates, src[0], top_n, max_distance)
+
+
+def get_similar_articles_by_doi(
+    conn: sqlite3.Connection,
+    doi: str,
+    top_n: int = SIMILAR_TOP_N,
+    max_distance: float = config.SIMILAR_MAX_DISTANCE,
+) -> list[dict]:
+    """Similar articles for the article with ``doi`` (see similar_articles_for_id)."""
+    row = conn.execute(
+        "SELECT id FROM articles WHERE doi = ? LIMIT 1", (doi,)
+    ).fetchone()
     if not row:
         logger.debug("No article found with DOI: %s", doi)
         return []
-    article_id = row[0]
+    return similar_articles_for_id(conn, row[0], top_n, max_distance)
 
-    cur.execute("SELECT embedding FROM articles_vec WHERE rowid = ?", (article_id,))
-    res = cur.fetchone()
-    if not res or not res[0]:
-        logger.debug("No embedding found for DOI %s (id=%s)", doi, article_id)
+
+def similar_headlines_for_id(
+    conn: sqlite3.Connection,
+    headline_id: int,
+    top_n: int = SIMILAR_TOP_N,
+    max_distance: float = config.SIMILAR_MAX_DISTANCE,
+) -> list[dict]:
+    """Similar headlines for a ``headlines.id``.
+
+    Returns dicts with keys 'id', 'title', 'text', 'link', 'distance' (cosine).
+    """
+    from .. import embeddings
+
+    src = conn.execute(
+        "SELECT title FROM headlines WHERE id = ?", (headline_id,)
+    ).fetchone()
+    if not src:
         return []
-
-    results = cur.execute(
-        """
-        SELECT A.doi, A.title, A.abstract, vec_distance_cosine(V.embedding, ?) AS distance
-        FROM articles AS A, articles_vec AS V
-        WHERE A.id = V.rowid AND A.id != ?
-        ORDER BY distance ASC
-        LIMIT ?
-        """,
-        (res[0], article_id, top_n),
-    ).fetchall()
-
-    return [
-        {
-            "doi": doi_r,
-            "title": title_r,
-            "abstract": abstract_r,
-            "distance": float(distance) if distance is not None else None,
-        }
-        for doi_r, title_r, abstract_r, distance in results
-    ]
+    hits = embeddings.knn(conn, "headlines_vec", headline_id, top_n * _OVERFETCH)
+    rows = _fetch_rows(
+        conn,
+        "SELECT id, title, text, link FROM headlines WHERE id IN ({})",
+        [h[0] for h in hits],
+    )
+    candidates = []
+    for rid, dist in hits:
+        row = rows.get(rid)
+        if row is None:
+            continue
+        title, text, link = row
+        candidates.append(
+            {"id": rid, "title": title, "text": text, "link": link, "distance": dist}
+        )
+    return _pick(candidates, src[0], top_n, max_distance)
 
 
 def _article_doi(art: dict) -> str | None:
@@ -86,22 +160,31 @@ def _article_doi(art: dict) -> str | None:
     return None
 
 
+def _load_vec(conn: sqlite3.Connection, what: str) -> bool:
+    try:
+        from .. import embeddings
+
+        embeddings.load_vec(conn)
+        return True
+    except (ImportError, sqlite3.OperationalError, AttributeError) as e:
+        logger.warning("%s similarity unavailable: %s", what, e)
+        return False
+
+
 def attach_similar_articles(conn: sqlite3.Connection, articles: list[dict]) -> None:
     """Set ``similar_articles`` on each article (empty when unavailable)."""
     for art in articles:
         art["similar_articles"] = []
-    if not articles:
+    if not articles or not _load_vec(conn, "article"):
         return
     for art in articles:
         doi = _article_doi(art)
         if not doi:
             continue
         try:
-            art["similar_articles"] = get_similar_articles_by_doi(
-                conn, doi, top_n=SIMILAR_TOP_N, store_if_missing=False
-            )
+            art["similar_articles"] = get_similar_articles_by_doi(conn, doi)
         except sqlite3.OperationalError as e:
-            # articles_vec missing or sqlite-vec unavailable: skip the rest.
+            # articles_vec missing: skip the rest.
             logger.warning("article similarity unavailable: %s", e)
             return
 
@@ -110,21 +193,13 @@ def attach_similar_headlines(conn: sqlite3.Connection, headlines: list[dict]) ->
     """Set ``similar_headlines`` on each headline (empty when unavailable)."""
     for nh in headlines:
         nh["similar_headlines"] = []
-    if not headlines:
+    if not headlines or not _load_vec(conn, "headline"):
         return
     try:
-        from .. import embeddings
-    except ImportError as e:
-        logger.warning("embeddings backend unavailable; skipping similar headlines: %s", e)
-        return
-    try:
-        embeddings.create_headlines_vec(conn)
         for nh in headlines:
             nid = nh.get("id")
             if nid:
-                nh["similar_headlines"] = embeddings.find_similar_headlines_by_rowid(
-                    conn, nid, top_n=SIMILAR_TOP_N
-                )
+                nh["similar_headlines"] = similar_headlines_for_id(conn, nid)
     except sqlite3.OperationalError as e:
         logger.warning("headline similarity unavailable: %s", e)
 
