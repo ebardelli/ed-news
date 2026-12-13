@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download/upload the working SQLite DB (ednews.db) to the R2 cache.
-# Lives at ed-news-db/cache/ednews.db; the Worker only serves db/*, so it isn't public.
+# Lives at ed-news-db/cache/ednews.db; the bucket isn't bound to the Worker, so it isn't public.
 # Usage: scripts/db-cache.sh get|put
 # Needs CLOUDFLARE_API_TOKEN (or a `wrangler login` session) and Node >= 22.
 set -euo pipefail
